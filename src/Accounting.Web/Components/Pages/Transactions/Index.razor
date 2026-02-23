@@ -1,0 +1,327 @@
+@page "/journal-entries"
+@rendermode InteractiveServer
+
+@using Accounting.Application.Interfaces
+@using Accounting.Application.DTOs
+@using Accounting.Domain.Enums
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize]
+
+@inject IJournalEntryService JournalEntryService
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+
+<PageTitle>Journal Entries - LedgerLite</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudText Typo="Typo.h4">Journal Entries</MudText>
+    <MudButton Variant="Variant.Filled"
+               Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.Add"
+               OnClick="@(() => Navigation.NavigateTo("/journal-entries/new"))">
+        New Journal Entry
+    </MudButton>
+</MudStack>
+
+<LearnPanel Title="Learn: What are Journal Entries?" StartExpanded="false">
+    <MudStack Spacing="2">
+        <MudText Typo="Typo.body2">
+            A <strong>journal entry</strong> is the fundamental record of any financial transaction. Every time money
+            moves in your business, it gets recorded here.
+        </MudText>
+        <MudText Typo="Typo.body2">
+            Journal entries follow <strong>double-entry bookkeeping</strong> — the system used by every business
+            worldwide for over 500 years. The idea is simple:
+        </MudText>
+        <MudPaper Elevation="0" Class="pa-3 rounded-lg ll-elevated" Style="border-left: 4px solid var(--mud-palette-info);">
+            <MudText Typo="Typo.body2">
+                <strong>Every transaction affects at least two accounts.</strong> Money never appears out of nowhere
+                or disappears — it moves from one account to another.
+            </MudText>
+        </MudPaper>
+        <MudText Typo="Typo.subtitle2" Class="mt-1">Example: You buy $100 of office supplies with cash</MudText>
+        <MudSimpleTable Dense="true" Elevation="0" Style="max-width: 400px;">
+            <thead>
+                <tr><th>Account</th><th style="text-align:right">Debit</th><th style="text-align:right">Credit</th></tr>
+            </thead>
+            <tbody>
+                <tr><td>Office Supplies (Expense)</td><td style="text-align:right">$100</td><td style="text-align:right">—</td></tr>
+                <tr><td>Cash (Asset)</td><td style="text-align:right">—</td><td style="text-align:right">$100</td></tr>
+                <tr style="font-weight:700; border-top: 2px solid var(--mud-palette-divider);"><td>Total</td><td style="text-align:right">$100</td><td style="text-align:right">$100</td></tr>
+            </tbody>
+        </MudSimpleTable>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">
+            Debits and credits must <strong>always</strong> be equal. This is how the system catches mistakes automatically.
+        </MudText>
+        <MudStack Spacing="1" Class="mt-1">
+            <MudText Typo="Typo.subtitle2">Status meanings:</MudText>
+            <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
+                <MudChip T="string" Color="Color.Default" Size="Size.Small" Variant="Variant.Filled">Draft</MudChip>
+                <MudText Typo="Typo.caption" Class="d-flex align-center">Saved but doesn't affect balances yet</MudText>
+            </MudStack>
+            <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
+                <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Filled">Posted</MudChip>
+                <MudText Typo="Typo.caption" Class="d-flex align-center">Finalized and reflected in account balances</MudText>
+            </MudStack>
+            <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
+                <MudChip T="string" Color="Color.Error" Size="Size.Small" Variant="Variant.Filled">Voided</MudChip>
+                <MudText Typo="Typo.caption" Class="d-flex align-center">Cancelled — no longer affects balances</MudText>
+            </MudStack>
+        </MudStack>
+    </MudStack>
+</LearnPanel>
+
+<MudPaper Elevation="0" Class="pa-4 mb-4 ll-bento-card">
+    <MudGrid>
+        <MudItem xs="12" sm="4" md="3">
+            <MudDatePicker Label="From Date"
+                           @bind-Date="_filterFrom"
+                           Clearable="true"
+                           DateFormat="MM/dd/yyyy"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense" />
+        </MudItem>
+        <MudItem xs="12" sm="4" md="3">
+            <MudDatePicker Label="To Date"
+                           @bind-Date="_filterTo"
+                           Clearable="true"
+                           DateFormat="MM/dd/yyyy"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense" />
+        </MudItem>
+        <MudItem xs="12" sm="4" md="3">
+            <MudSelect T="TransactionStatus?" Label="Status"
+                       @bind-Value="_filterStatus"
+                       Clearable="true"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense">
+                <MudSelectItem T="TransactionStatus?" Value="@((TransactionStatus?)TransactionStatus.Draft)">Draft</MudSelectItem>
+                <MudSelectItem T="TransactionStatus?" Value="@((TransactionStatus?)TransactionStatus.Posted)">Posted</MudSelectItem>
+                <MudSelectItem T="TransactionStatus?" Value="@((TransactionStatus?)TransactionStatus.Voided)">Voided</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="12" md="3" Class="d-flex align-end gap-2">
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.FilterList"
+                       OnClick="ApplyFiltersAsync"
+                       FullWidth="true">
+                Apply
+            </MudButton>
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Default"
+                       StartIcon="@Icons.Material.Filled.Clear"
+                       OnClick="ClearFiltersAsync"
+                       FullWidth="true">
+                Clear
+            </MudButton>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+@if (_loading)
+{
+    <MudPaper Elevation="0" Class="pa-8 ll-bento-card">
+        <MudStack AlignItems="AlignItems.Center" Spacing="3">
+            <MudProgressCircular Color="Color.Primary" Indeterminate="true" Size="Size.Large" />
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Loading journal entries...</MudText>
+        </MudStack>
+    </MudPaper>
+}
+else
+{
+    <MudDataGrid T="JournalEntryDto"
+                 Items="@_filteredEntries"
+                 Hover="true"
+                 Striped="true"
+                 Bordered="false"
+                 Filterable="false"
+                 SortMode="SortMode.Multiple"
+                 Elevation="2"
+                 RowClick="@OnRowClick"
+                 Style="cursor: pointer;">
+
+        <ToolBarContent>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                @_filteredEntries.Count @(_filteredEntries.Count == 1 ? "entry" : "entries") found
+            </MudText>
+            <MudSpacer />
+            <MudTextField @bind-Value="_searchText"
+                          Placeholder="Search entries..."
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          IconSize="Size.Medium"
+                          Class="mt-0"
+                          Immediate="true"
+                          OnKeyUp="OnSearchKeyUp"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense" />
+        </ToolBarContent>
+
+        <Columns>
+            <PropertyColumn Property="x => x.EntryNumber" Title="Entry #" Sortable="true" />
+            <PropertyColumn Property="x => x.EntryDate" Title="Date" Sortable="true" Format="MM/dd/yyyy" />
+            <TemplateColumn Title="Description" Sortable="true">
+                <CellTemplate>
+                    <MudStack Spacing="0">
+                        <MudText Typo="Typo.body2">
+                            @(string.IsNullOrWhiteSpace(context.Item.Description) ? "—" : context.Item.Description)
+                        </MudText>
+                        @if (!string.IsNullOrWhiteSpace(context.Item.Reference))
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Ref: @context.Item.Reference</MudText>
+                        }
+                    </MudStack>
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Total Amount" Sortable="true">
+                <CellTemplate>
+                    <MudText Typo="Typo.body2" Class="font-weight-medium">
+                        @context.Item.TotalDebits.ToString("C")
+                    </MudText>
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Status" Sortable="true">
+                <CellTemplate>
+                    <MudChip T="string"
+                             Color="@GetStatusColor(context.Item.Status)"
+                             Size="Size.Small"
+                             Variant="Variant.Filled">
+                        @context.Item.StatusName
+                    </MudChip>
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="" Sortable="false">
+                <CellTemplate>
+                    <MudIconButton Icon="@Icons.Material.Filled.ChevronRight"
+                                   Size="Size.Small"
+                                   Color="Color.Default"
+                                   OnClick="@(() => Navigation.NavigateTo($"/journal-entries/{context.Item.Id}"))" />
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+
+        <NoRecordsContent>
+            <MudStack AlignItems="AlignItems.Center" Spacing="2" Class="pa-8">
+                <MudIcon Icon="@Icons.Material.Filled.BookOnline" Color="Color.Default" Style="font-size: 3rem; opacity: 0.4;" />
+                <MudText Typo="Typo.h6" Color="Color.Secondary">No journal entries found</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                    @if (_filterFrom.HasValue || _filterTo.HasValue || _filterStatus.HasValue || !string.IsNullOrWhiteSpace(_searchText))
+                    {
+                        <span>Try adjusting your filters or </span>
+                    }
+                    else
+                    {
+                        <span>Get started by creating your first </span>
+                    }
+                </MudText>
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Add"
+                           OnClick="@(() => Navigation.NavigateTo("/journal-entries/new"))">
+                    New Journal Entry
+                </MudButton>
+            </MudStack>
+        </NoRecordsContent>
+
+        <PagerContent>
+            <MudDataGridPager T="JournalEntryDto" PageSizeOptions="@(new int[] { 10, 25, 50, 100 })" />
+        </PagerContent>
+    </MudDataGrid>
+}
+
+<GuidedTour Steps="_tourSteps" />
+
+@code {
+    private List<TourStepModel> _tourSteps =
+    [
+        new() { Title = "Journal Entries List", Description = "This table shows all your financial transactions. Each entry records money moving between accounts using debits and credits.", Hint = "Journal entries are the foundation of accounting — every invoice, bill, and payment creates one behind the scenes." },
+        new() { Title = "Filter by Date & Status", Description = "Use the date pickers and status dropdown to narrow down entries. 'Posted' entries affect your balances. 'Draft' entries are saved but not yet finalized." },
+        new() { Title = "Entry Statuses", Description = "Draft = saved but doesn't affect balances yet. Posted = finalized and reflected in all reports. Voided = cancelled and reversed.", Hint = "You can post a draft entry when you're sure it's correct. Once posted, you can void it but not edit it." },
+        new() { Title = "Create New Entry", Description = "Click 'New Journal Entry' to manually record a transaction. You'll pick accounts, enter debit and credit amounts, and the system ensures they balance." }
+    ];
+
+    private bool _loading = true;
+    private List<JournalEntryDto> _allEntries = [];
+    private List<JournalEntryDto> _filteredEntries = [];
+
+    private DateTime? _filterFrom;
+    private DateTime? _filterTo;
+    private TransactionStatus? _filterStatus;
+    private string _searchText = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadEntriesAsync();
+    }
+
+    private async Task LoadEntriesAsync()
+    {
+        _loading = true;
+        try
+        {
+            _allEntries = await JournalEntryService.GetAllEntriesAsync(_filterFrom, _filterTo);
+            ApplyLocalFilters();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to load journal entries: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ApplyFiltersAsync()
+    {
+        await LoadEntriesAsync();
+    }
+
+    private async Task ClearFiltersAsync()
+    {
+        _filterFrom = null;
+        _filterTo = null;
+        _filterStatus = null;
+        _searchText = string.Empty;
+        await LoadEntriesAsync();
+    }
+
+    private void OnSearchKeyUp()
+    {
+        ApplyLocalFilters();
+    }
+
+    private void ApplyLocalFilters()
+    {
+        var filtered = _allEntries.AsEnumerable();
+
+        if (_filterStatus.HasValue)
+            filtered = filtered.Where(e => e.Status == _filterStatus.Value);
+
+        if (!string.IsNullOrWhiteSpace(_searchText))
+        {
+            var search = _searchText.Trim().ToLowerInvariant();
+            filtered = filtered.Where(e =>
+                e.EntryNumber.ToLowerInvariant().Contains(search) ||
+                (e.Description?.ToLowerInvariant().Contains(search) ?? false) ||
+                (e.Reference?.ToLowerInvariant().Contains(search) ?? false));
+        }
+
+        _filteredEntries = filtered.ToList();
+    }
+
+    private void OnRowClick(DataGridRowClickEventArgs<JournalEntryDto> args)
+    {
+        Navigation.NavigateTo($"/journal-entries/{args.Item.Id}");
+    }
+
+    private static Color GetStatusColor(TransactionStatus status) => status switch
+    {
+        TransactionStatus.Draft   => Color.Default,
+        TransactionStatus.Posted  => Color.Success,
+        TransactionStatus.Voided  => Color.Error,
+        _                         => Color.Default
+    };
+}

@@ -1,0 +1,229 @@
+@page "/settings/team"
+@rendermode InteractiveServer
+
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+
+@using Accounting.Infrastructure.Identity
+@using Accounting.Infrastructure.Services
+@using Accounting.Domain.Enums
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+
+@inject UserManager<ApplicationUser> UserManager
+@inject ITenantService TenantService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Team - LedgerLite</PageTitle>
+
+<MudStack Spacing="4" Class="ll-page-stack">
+    <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap">
+        <MudStack Spacing="1">
+            <MudText Typo="Typo.h4" Class="ll-section-title">Team Members</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="ll-muted">
+                Manage who has access to your company's books
+            </MudText>
+        </MudStack>
+        @if (_currentUserRole is TenantRole.Owner or TenantRole.Admin)
+        {
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.PersonAdd"
+                       OnClick="OpenAddMemberDialog"
+                       Class="ll-mobile-full-btn">
+                Add Member
+            </MudButton>
+        }
+    </MudStack>
+
+    @if (_loading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (_members.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Class="ll-bento-card">No team members found.</MudAlert>
+    }
+    else
+    {
+        <MudPaper Class="pa-2 ll-bento-card" Elevation="0">
+            <MudTable Items="_members" Hover="true" Dense="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+                <HeaderContent>
+                    <MudTh Class="ll-table-header">Name</MudTh>
+                    <MudTh Class="ll-table-header">Email</MudTh>
+                    <MudTh Class="ll-table-header">Role</MudTh>
+                    <MudTh Class="ll-table-header">Status</MudTh>
+                    <MudTh Class="ll-table-header">Joined</MudTh>
+                    @if (_currentUserRole is TenantRole.Owner or TenantRole.Admin)
+                    {
+                        <MudTh Class="ll-table-header">Actions</MudTh>
+                    }
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Name">
+                        <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                            <MudAvatar Color="@GetRoleColor(context.Role)" Size="Size.Small">
+                                @context.FullName.FirstOrDefault()
+                            </MudAvatar>
+                            <MudText>@context.FullName</MudText>
+                            @if (context.Id == _currentUserId)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">You</MudChip>
+                            }
+                        </MudStack>
+                    </MudTd>
+                    <MudTd DataLabel="Email">@context.Email</MudTd>
+                    <MudTd DataLabel="Role">
+                        <MudChip T="string" Size="Size.Small" Color="@GetRoleColor(context.Role)">
+                            @context.Role.ToString()
+                        </MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Status">
+                        @if (context.IsActive)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">Active</MudChip>
+                        }
+                        else
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Outlined">Inactive</MudChip>
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="Joined">@context.CreatedAt.ToString("MMM dd, yyyy")</MudTd>
+                    @if (_currentUserRole is TenantRole.Owner or TenantRole.Admin)
+                    {
+                        <MudTd DataLabel="Actions">
+                            @if (context.Id != _currentUserId)
+                            {
+                                <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small">
+                                    @if (_currentUserRole == TenantRole.Owner)
+                                    {
+                                        <MudMenuItem Icon="@Icons.Material.Filled.AdminPanelSettings"
+                                                     OnClick="@(() => ChangeRole(context, TenantRole.Admin))"
+                                                     Disabled="@(context.Role == TenantRole.Admin)">
+                                            Make Admin
+                                        </MudMenuItem>
+                                        <MudMenuItem Icon="@Icons.Material.Filled.Person"
+                                                     OnClick="@(() => ChangeRole(context, TenantRole.Member))"
+                                                     Disabled="@(context.Role == TenantRole.Member)">
+                                            Make Member
+                                        </MudMenuItem>
+                                        <MudMenuItem Icon="@Icons.Material.Filled.Visibility"
+                                                     OnClick="@(() => ChangeRole(context, TenantRole.Viewer))"
+                                                     Disabled="@(context.Role == TenantRole.Viewer)">
+                                            Make Viewer
+                                        </MudMenuItem>
+                                    }
+                                    <MudMenuItem Icon="@(context.IsActive ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
+                                                 OnClick="@(() => ToggleActive(context))">
+                                        @(context.IsActive ? "Deactivate" : "Activate")
+                                    </MudMenuItem>
+                                </MudMenu>
+                            }
+                        </MudTd>
+                    }
+                </RowTemplate>
+            </MudTable>
+        </MudPaper>
+    }
+
+    <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Text" Class="mt-2">
+        <strong>Roles explained:</strong> Owner has full control. Admin can manage team and settings.
+        Member can create and edit transactions. Viewer has read-only access.
+    </MudAlert>
+</MudStack>
+
+@code {
+    private List<ApplicationUser> _members = [];
+    private bool _loading = true;
+    private string? _currentUserId;
+    private TenantRole _currentUserRole;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var userName = authState.User.Identity?.Name;
+        if (userName is not null)
+        {
+            var currentUser = await UserManager.FindByNameAsync(userName);
+            if (currentUser is not null)
+            {
+                _currentUserId = currentUser.Id;
+                _currentUserRole = currentUser.Role;
+            }
+        }
+
+        await LoadMembers();
+    }
+
+    private async Task LoadMembers()
+    {
+        _loading = true;
+        var tenantId = TenantService.GetCurrentTenantId();
+        _members = await UserManager.Users
+            .Where(u => u.TenantId == tenantId)
+            .OrderBy(u => u.Role)
+            .ThenBy(u => u.FullName)
+            .ToListAsync();
+        _loading = false;
+    }
+
+    private async Task OpenAddMemberDialog()
+    {
+        var parameters = new DialogParameters
+        {
+            ["TenantId"] = TenantService.GetCurrentTenantId()
+        };
+
+        var dialog = await DialogService.ShowAsync<AddMemberDialog>("Add Team Member", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+
+        var result = await dialog.Result;
+        if (result is not null && !result.Canceled)
+        {
+            await LoadMembers();
+            Snackbar.Add("Team member added successfully.", Severity.Success);
+        }
+    }
+
+    private async Task ChangeRole(ApplicationUser user, TenantRole newRole)
+    {
+        user.Role = newRole;
+        var result = await UserManager.UpdateAsync(user);
+        if (result.Succeeded)
+        {
+            Snackbar.Add($"{user.FullName}'s role changed to {newRole}.", Severity.Success);
+            StateHasChanged();
+        }
+        else
+        {
+            Snackbar.Add("Failed to update role.", Severity.Error);
+        }
+    }
+
+    private async Task ToggleActive(ApplicationUser user)
+    {
+        user.IsActive = !user.IsActive;
+        var result = await UserManager.UpdateAsync(user);
+        if (result.Succeeded)
+        {
+            Snackbar.Add($"{user.FullName} is now {(user.IsActive ? "active" : "inactive")}.", Severity.Success);
+            StateHasChanged();
+        }
+        else
+        {
+            Snackbar.Add("Failed to update user status.", Severity.Error);
+        }
+    }
+
+    private static Color GetRoleColor(TenantRole role) => role switch
+    {
+        TenantRole.Owner => Color.Primary,
+        TenantRole.Admin => Color.Warning,
+        TenantRole.Member => Color.Success,
+        TenantRole.Viewer => Color.Info,
+        _ => Color.Default
+    };
+}

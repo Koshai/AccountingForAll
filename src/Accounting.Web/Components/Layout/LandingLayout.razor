@@ -1,0 +1,31 @@
+@inherits LayoutComponentBase
+@using Accounting.Web.Theme
+
+<MudThemeProvider Theme="@AppTheme.Current" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="0" Class="ll-landing-appbar" Dense="true">
+        <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+            <MudIcon Icon="@Icons.Material.Filled.AutoStories" Color="Color.Primary" />
+            <MudText Typo="Typo.h6" Color="Color.Primary" Class="ll-brand-title">LedgerLite</MudText>
+        </MudStack>
+        <MudSpacer />
+        <MudButton Href="/getting-started" Variant="Variant.Text" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.School" Class="mr-2">
+            Learn Basics
+        </MudButton>
+        <MudButton Href="/login" Variant="Variant.Outlined" Color="Color.Primary" Class="mr-2">
+            Log In
+        </MudButton>
+        <MudButton Href="/register" Variant="Variant.Filled" Color="Color.Primary">
+            Sign Up Free
+        </MudButton>
+    </MudAppBar>
+
+    <MudMainContent>
+        @Body
+    </MudMainContent>
+</MudLayout>

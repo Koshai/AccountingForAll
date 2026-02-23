@@ -1,0 +1,91 @@
+@if (_isActive)
+{
+    <MudOverlay Visible="true" DarkBackground="true" ZIndex="1200" OnClick="Close" />
+    <MudPaper Elevation="8"
+              Class="pa-4 rounded-lg ll-tour-panel"
+              Style="position: fixed; bottom: 24px; right: 24px; z-index: 1300;">
+        <MudStack Spacing="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Filled" Label="true">
+                    Step @(_currentStep + 1) of @_steps.Count
+                </MudChip>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="Close" />
+            </MudStack>
+            <MudText Typo="Typo.h6" Class="font-weight-bold">@_steps[_currentStep].Title</MudText>
+            <MudText Typo="Typo.body2">@_steps[_currentStep].Description</MudText>
+            @if (!string.IsNullOrEmpty(_steps[_currentStep].Hint))
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Text" Dense="true">
+                    @_steps[_currentStep].Hint
+                </MudAlert>
+            }
+            <MudStack Row="true" Justify="Justify.SpaceBetween" Class="mt-2">
+                <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="Previous"
+                           Disabled="@(_currentStep == 0)" StartIcon="@Icons.Material.Filled.ArrowBack"
+                           Size="Size.Small">Back</MudButton>
+                @if (_currentStep < _steps.Count - 1)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Next"
+                               EndIcon="@Icons.Material.Filled.ArrowForward" Size="Size.Small">Next</MudButton>
+                }
+                else
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="Close"
+                               EndIcon="@Icons.Material.Filled.Check" Size="Size.Small">Finish</MudButton>
+                }
+            </MudStack>
+            <MudProgressLinear Value="@Progress" Color="Color.Primary" Rounded="true" Size="Size.Small" />
+        </MudStack>
+    </MudPaper>
+}
+
+@* Floating "Guide Me" FAB *@
+@if (!_isActive)
+{
+    <MudFab StartIcon="@Icons.Material.Filled.HelpCenter"
+            Color="Color.Primary"
+            Size="Size.Medium"
+            Class="ll-tour-fab"
+            Style="position: fixed; bottom: 24px; right: 24px; z-index: 1100;"
+            OnClick="Start"
+            Label="Guide Me" />
+}
+
+@code {
+    [Parameter] public List<TourStepModel> Steps { get; set; } = [];
+
+    private List<TourStepModel> _steps = [];
+    private int _currentStep;
+    private bool _isActive;
+
+    private double Progress => _steps.Count > 0 ? (_currentStep + 1.0) / _steps.Count * 100 : 0;
+
+    protected override void OnParametersSet()
+    {
+        _steps = Steps ?? [];
+    }
+
+    private void Start()
+    {
+        if (_steps.Count == 0) return;
+        _currentStep = 0;
+        _isActive = true;
+    }
+
+    private void Next()
+    {
+        if (_currentStep < _steps.Count - 1)
+            _currentStep++;
+    }
+
+    private void Previous()
+    {
+        if (_currentStep > 0)
+            _currentStep--;
+    }
+
+    private void Close()
+    {
+        _isActive = false;
+    }
+}

@@ -1,0 +1,741 @@
+@page "/bills/new"
+@page "/bills/{Id:int}"
+@rendermode InteractiveServer
+
+@using Accounting.Application.Interfaces
+@using Accounting.Application.DTOs
+@using Accounting.Domain.Enums
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize]
+
+@inject IBillService BillService
+@inject IVendorService VendorService
+@inject IChartOfAccountsService AccountService
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>@(IsViewMode ? $"Bill {_bill?.BillNumber}" : "New Bill") - LedgerLite</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4" Spacing="2">
+    <MudIconButton Icon="@Icons.Material.Filled.ArrowBack"
+                   Color="Color.Default"
+                   OnClick="@(() => Navigation.NavigateTo("/bills"))" />
+    <MudText Typo="Typo.h5" Class="fw-bold">
+        @if (IsViewMode && _bill is not null)
+        {
+            <span>Bill @_bill.BillNumber</span>
+        }
+        else
+        {
+            <span>New Bill</span>
+        }
+    </MudText>
+    @if (IsViewMode && _bill is not null)
+    {
+        <MudChip T="string"
+                 Color="@GetStatusColor(_bill.Status)"
+                 Variant="Variant.Filled"
+                 Size="Size.Medium">
+            @GetStatusLabel(_bill.Status)
+        </MudChip>
+    }
+</MudStack>
+
+@if (_pageLoading)
+{
+    <MudPaper Elevation="0" Class="pa-8 ll-bento-card">
+        <MudStack AlignItems="AlignItems.Center" Spacing="3">
+            <MudProgressCircular Color="Color.Primary" Indeterminate="true" Size="Size.Large" />
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Loading...</MudText>
+        </MudStack>
+    </MudPaper>
+}
+else if (IsViewMode && _bill is null)
+{
+    <MudAlert Severity="Severity.Error">Bill not found.</MudAlert>
+}
+else
+{
+    <MudGrid>
+        <MudItem xs="12" md="8">
+
+            @* Bill Details *@
+            <MudPaper Elevation="0" Class="pa-4 mb-4 ll-bento-card">
+                <MudText Typo="Typo.h6" Class="mb-3">Bill Details</MudText>
+                <MudGrid>
+                    <MudItem xs="12" sm="6">
+                        @if (IsViewMode)
+                        {
+                            <MudTextField T="string"
+                                          Label="Vendor"
+                                          Value="@_bill!.VendorName"
+                                          Variant="Variant.Outlined"
+                                          ReadOnly="true" />
+                        }
+                        else
+                        {
+                            <MudAutocomplete T="VendorDto"
+                                             Label="Vendor"
+                                             @bind-Value="_selectedVendor"
+                                             SearchFunc="SearchVendorsAsync"
+                                             ToStringFunc="@(v => v?.Name ?? string.Empty)"
+                                             Placeholder="Search vendor..."
+                                             Variant="Variant.Outlined"
+                                             Required="true"
+                                             RequiredError="Vendor is required"
+                                             ResetValueOnEmptyText="false"
+                                             CoerceText="false"
+                                             CoerceValue="false"
+                                             MinCharacters="0"
+                                             MaxItems="20" />
+                        }
+                    </MudItem>
+
+                    <MudItem xs="12" sm="6">
+                        <MudTextField T="string"
+                                      Label="Reference Number"
+                                      @bind-Value="_referenceNumber"
+                                      Placeholder="Vendor invoice/PO reference..."
+                                      Variant="Variant.Outlined"
+                                      Disabled="@IsViewMode"
+                                      HelperText="Vendor's invoice or PO number" />
+                    </MudItem>
+
+                    <MudItem xs="12" sm="3">
+                        <MudDatePicker Label="Bill Date"
+                                       @bind-Date="_billDate"
+                                       Required="true"
+                                       DateFormat="MM/dd/yyyy"
+                                       Variant="Variant.Outlined"
+                                       Disabled="@IsViewMode" />
+                    </MudItem>
+
+                    <MudItem xs="12" sm="3">
+                        <MudDatePicker Label="Due Date"
+                                       @bind-Date="_dueDate"
+                                       Required="true"
+                                       DateFormat="MM/dd/yyyy"
+                                       Variant="Variant.Outlined"
+                                       Disabled="@IsViewMode" />
+                    </MudItem>
+
+                    <MudItem xs="12" sm="3">
+                        <MudNumericField T="decimal"
+                                         Label="Tax Rate (%)"
+                                         Value="_taxRate"
+                                         ValueChanged="@(v => { _taxRate = v; RecalculateTotals(0); })"
+                                         Min="0"
+                                         Max="100"
+                                         Format="F2"
+                                         Variant="Variant.Outlined"
+                                         HelperText="e.g. 8.5 for 8.5%"
+                                         Disabled="@IsViewMode" />
+                    </MudItem>
+
+                    <MudItem xs="12" sm="9">
+                        <MudTextField T="string"
+                                      Label="Notes"
+                                      @bind-Value="_notes"
+                                      Placeholder="Additional notes or payment instructions..."
+                                      Variant="Variant.Outlined"
+                                      Lines="2"
+                                      Disabled="@IsViewMode" />
+                    </MudItem>
+                </MudGrid>
+            </MudPaper>
+
+            @* Line Items *@
+            <MudPaper Elevation="0" Class="pa-4 mb-4 ll-bento-card">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+                    <MudText Typo="Typo.h6">Line Items</MudText>
+                    @if (!IsViewMode)
+                    {
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Add"
+                                   Size="Size.Small"
+                                   OnClick="AddLine">
+                            Add Line
+                        </MudButton>
+                    }
+                </MudStack>
+
+                <div style="overflow-x: auto;">
+                    <MudTable Items="_lines"
+                              Dense="true"
+                              Hover="true"
+                              Elevation="0"
+                              Class="line-items-table">
+                        <HeaderContent>
+                            <MudTh Style="min-width: 200px">Description</MudTh>
+                            <MudTh Style="width: 100px">Qty</MudTh>
+                            <MudTh Style="width: 130px">Unit Price</MudTh>
+                            <MudTh Style="width: 130px">Amount</MudTh>
+                            <MudTh Style="min-width: 200px">Expense Account</MudTh>
+                            @if (!IsViewMode)
+                            {
+                                <MudTh Style="width: 48px"></MudTh>
+                            }
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd>
+                                @if (IsViewMode)
+                                {
+                                    <MudText Typo="Typo.body2">@context.Description</MudText>
+                                }
+                                else
+                                {
+                                    <MudTextField T="string"
+                                                  @bind-Value="context.Description"
+                                                  Placeholder="Item description"
+                                                  Variant="Variant.Outlined"
+                                                  Margin="Margin.Dense" />
+                                }
+                            </MudTd>
+                            <MudTd>
+                                @if (IsViewMode)
+                                {
+                                    <MudText Typo="Typo.body2">@context.Quantity.ToString("G29")</MudText>
+                                }
+                                else
+                                {
+                                    <MudNumericField T="decimal"
+                                                     Value="context.Quantity"
+                                                     ValueChanged="@(v => { context.Quantity = v; RecalculateTotals(0); })"
+                                                     Min="0"
+                                                     Format="G29"
+                                                     Variant="Variant.Outlined"
+                                                     Margin="Margin.Dense" />
+                                }
+                            </MudTd>
+                            <MudTd>
+                                @if (IsViewMode)
+                                {
+                                    <MudText Typo="Typo.body2">@context.UnitPrice.ToString("C")</MudText>
+                                }
+                                else
+                                {
+                                    <MudNumericField T="decimal"
+                                                     Value="context.UnitPrice"
+                                                     ValueChanged="@(v => { context.UnitPrice = v; RecalculateTotals(0); })"
+                                                     Min="0"
+                                                     Format="F2"
+                                                     Variant="Variant.Outlined"
+                                                     Margin="Margin.Dense"
+                                                     Adornment="Adornment.Start"
+                                                     AdornmentText="$" />
+                                }
+                            </MudTd>
+                            <MudTd>
+                                <MudText Typo="Typo.body2" Class="fw-semibold">
+                                    @((context.Quantity * context.UnitPrice).ToString("C"))
+                                </MudText>
+                            </MudTd>
+                            <MudTd>
+                                @if (IsViewMode)
+                                {
+                                    <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                        @(context.AccountName ?? "—")
+                                    </MudText>
+                                }
+                                else
+                                {
+                                    <MudSelect T="int?"
+                                               Value="context.AccountId"
+                                               ValueChanged="@(v => context.AccountId = v)"
+                                               Placeholder="Select account"
+                                               Variant="Variant.Outlined"
+                                               Margin="Margin.Dense"
+                                               AnchorOrigin="Origin.BottomLeft"
+                                               Clearable="true">
+                                        @foreach (var account in _expenseAccounts)
+                                        {
+                                            <MudSelectItem T="int?" Value="@((int?)account.Id)">
+                                                @account.AccountNumber — @account.Name
+                                            </MudSelectItem>
+                                        }
+                                    </MudSelect>
+                                }
+                            </MudTd>
+                            @if (!IsViewMode)
+                            {
+                                <MudTd>
+                                    <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline"
+                                                   Color="Color.Error"
+                                                   Size="Size.Small"
+                                                   Disabled="@(_lines.Count <= 1)"
+                                                   OnClick="@(() => RemoveLine(context))" />
+                                </MudTd>
+                            }
+                        </RowTemplate>
+                    </MudTable>
+                </div>
+
+                @* Totals *@
+                <MudDivider Class="my-3" />
+                <MudGrid Justify="Justify.FlexEnd">
+                    <MudItem xs="12" sm="6" md="5">
+                        <MudPaper Elevation="0" Class="pa-3 ll-elevated" Style="background: var(--mud-palette-background-grey);">
+                            <MudStack Spacing="1">
+                                <MudStack Row="true" Justify="Justify.SpaceBetween">
+                                    <MudText Typo="Typo.body2">Subtotal</MudText>
+                                    <MudText Typo="Typo.body2">@Subtotal.ToString("C")</MudText>
+                                </MudStack>
+                                @if (_taxRate > 0)
+                                {
+                                    <MudStack Row="true" Justify="Justify.SpaceBetween">
+                                        <MudText Typo="Typo.body2">Tax (@_taxRate.ToString("G29")%)</MudText>
+                                        <MudText Typo="Typo.body2">@TaxAmount.ToString("C")</MudText>
+                                    </MudStack>
+                                }
+                                <MudDivider />
+                                <MudStack Row="true" Justify="Justify.SpaceBetween">
+                                    <MudText Typo="Typo.body1" Class="fw-bold">Total</MudText>
+                                    <MudText Typo="Typo.body1" Class="fw-bold">@Total.ToString("C")</MudText>
+                                </MudStack>
+                                @if (IsViewMode && _bill is not null && _bill.AmountPaid > 0)
+                                {
+                                    <MudStack Row="true" Justify="Justify.SpaceBetween">
+                                        <MudText Typo="Typo.body2" Color="Color.Success">Amount Paid</MudText>
+                                        <MudText Typo="Typo.body2" Color="Color.Success">@_bill.AmountPaid.ToString("C")</MudText>
+                                    </MudStack>
+                                    <MudStack Row="true" Justify="Justify.SpaceBetween">
+                                        <MudText Typo="Typo.body1" Class="fw-bold" Color="Color.Error">Balance Due</MudText>
+                                        <MudText Typo="Typo.body1" Class="fw-bold" Color="Color.Error">@_bill.BalanceDue.ToString("C")</MudText>
+                                    </MudStack>
+                                }
+                            </MudStack>
+                        </MudPaper>
+                    </MudItem>
+                </MudGrid>
+            </MudPaper>
+
+        </MudItem>
+
+        @* Sidebar *@
+        <MudItem xs="12" md="4">
+            <MudPaper Elevation="0" Class="pa-4 ll-bento-card">
+                <MudText Typo="Typo.h6" Class="mb-3">Actions</MudText>
+
+                @if (IsViewMode && _bill is not null)
+                {
+                    <MudStack Spacing="2">
+                        @if (_bill.Status == BillStatus.Draft)
+                        {
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Inventory"
+                                       FullWidth="true"
+                                       Disabled="@_saving"
+                                       OnClick="ReceiveBillAsync">
+                                @if (_saving)
+                                {
+                                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                                    <span>Updating...</span>
+                                }
+                                else
+                                {
+                                    <span>Mark as Received</span>
+                                }
+                            </MudButton>
+                        }
+                        @if (_bill.Status is BillStatus.Received or BillStatus.PartiallyPaid or BillStatus.Overdue)
+                        {
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Success"
+                                       StartIcon="@Icons.Material.Filled.Payment"
+                                       FullWidth="true"
+                                       Disabled="@_saving"
+                                       OnClick="OpenPaymentDialog">
+                                Record Payment
+                            </MudButton>
+                        }
+                        @if (_bill.Status is not BillStatus.Voided and not BillStatus.Paid)
+                        {
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Error"
+                                       StartIcon="@Icons.Material.Filled.Block"
+                                       FullWidth="true"
+                                       Disabled="@_saving"
+                                       OnClick="VoidBillAsync">
+                                @if (_saving)
+                                {
+                                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                                    <span>Voiding...</span>
+                                }
+                                else
+                                {
+                                    <span>Void Bill</span>
+                                }
+                            </MudButton>
+                        }
+                        @if (_bill.Status == BillStatus.Voided)
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense="true">
+                                This bill has been voided.
+                            </MudAlert>
+                        }
+                        @if (_bill.Status == BillStatus.Paid)
+                        {
+                            <MudAlert Severity="Severity.Success" Dense="true">
+                                This bill is fully paid.
+                            </MudAlert>
+                        }
+                        <MudButton Variant="Variant.Text"
+                                   Color="Color.Default"
+                                   StartIcon="@Icons.Material.Filled.ArrowBack"
+                                   FullWidth="true"
+                                   OnClick="@(() => Navigation.NavigateTo("/bills"))">
+                            Back to List
+                        </MudButton>
+                    </MudStack>
+
+                    <MudDivider Class="my-4" />
+
+                    @* Bill summary *@
+                    <MudStack Spacing="2">
+                        <MudText Typo="Typo.subtitle2" Color="Color.Secondary">Bill Summary</MudText>
+                        <MudStack Row="true" Justify="Justify.SpaceBetween">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Vendor</MudText>
+                            <MudText Typo="Typo.body2">@_bill.VendorName</MudText>
+                        </MudStack>
+                        <MudStack Row="true" Justify="Justify.SpaceBetween">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Bill Date</MudText>
+                            <MudText Typo="Typo.body2">@_bill.BillDate.ToString("MMM d, yyyy")</MudText>
+                        </MudStack>
+                        <MudStack Row="true" Justify="Justify.SpaceBetween">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Due Date</MudText>
+                            <MudText Typo="Typo.body2"
+                                     Color="@(_bill.Status == BillStatus.Overdue ? Color.Error : Color.Default)">
+                                @_bill.DueDate.ToString("MMM d, yyyy")
+                            </MudText>
+                        </MudStack>
+                        @if (!string.IsNullOrWhiteSpace(_referenceNumber))
+                        {
+                            <MudStack Row="true" Justify="Justify.SpaceBetween">
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">Reference</MudText>
+                                <MudText Typo="Typo.body2">@_referenceNumber</MudText>
+                            </MudStack>
+                        }
+                    </MudStack>
+                }
+                else
+                {
+                    <MudStack Spacing="2">
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Save"
+                                   FullWidth="true"
+                                   Disabled="@(_saving || !CanSave)"
+                                   OnClick="SaveAsync">
+                            @if (_saving)
+                            {
+                                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                                <span>Saving...</span>
+                            }
+                            else
+                            {
+                                <span>Save Bill</span>
+                            }
+                        </MudButton>
+
+                        <MudDivider />
+
+                        <MudButton Variant="Variant.Text"
+                                   Color="Color.Default"
+                                   StartIcon="@Icons.Material.Filled.ArrowBack"
+                                   FullWidth="true"
+                                   Disabled="@_saving"
+                                   OnClick="@(() => Navigation.NavigateTo("/bills"))">
+                            Cancel
+                        </MudButton>
+                    </MudStack>
+
+                    @if (!CanSave && _selectedVendor is null)
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">
+                            Select a vendor and add at least one line item to save.
+                        </MudAlert>
+                    }
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+<GuidedTour Steps="_createTourSteps" />
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private List<TourStepModel> _createTourSteps =
+    [
+        new() { Title = "Select a Vendor", Description = "Choose the vendor who sent you this bill. Their payment terms will set the due date." },
+        new() { Title = "Bill Line Items", Description = "Enter what you're being charged for. Each line links to an Expense account so the cost is categorized correctly.", Hint = "Common expense accounts: Cost of Goods Sold (for ingredients), Rent, Utilities, Office Supplies." },
+        new() { Title = "Reference Number", Description = "Enter the vendor's invoice or reference number. This helps match your records to theirs." },
+        new() { Title = "Pay This Bill", Description = "When viewing an existing bill, click 'Record Payment' to log your payment. The system creates the journal entry: Debit Accounts Payable (debt cleared), Credit Cash (money out)." }
+    ];
+
+    private bool _pageLoading = true;
+    private bool _saving = false;
+
+    private BillDto? _bill;
+    private List<VendorDto> _vendors = [];
+    private List<AccountDto> _expenseAccounts = [];
+
+    private VendorDto? _selectedVendor;
+    private DateTime? _billDate = DateTime.Today;
+    private DateTime? _dueDate = DateTime.Today.AddDays(30);
+    private decimal _taxRate;
+    private string? _notes;
+    private string? _referenceNumber;
+
+    private List<BillLineModel> _lines = [new BillLineModel()];
+
+
+    private bool IsViewMode => Id.HasValue;
+
+    private decimal Subtotal => _lines.Sum(l => l.Quantity * l.UnitPrice);
+    private decimal TaxAmount => Math.Round(Subtotal * _taxRate / 100, 2);
+    private decimal Total => Subtotal + TaxAmount;
+    private bool CanSave => _selectedVendor is not null && _billDate.HasValue && _dueDate.HasValue
+        && _lines.Any(l => !string.IsNullOrWhiteSpace(l.Description));
+
+    private int? _lastLoadedId = int.MinValue;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Id == _lastLoadedId) return;
+        _lastLoadedId = Id;
+
+        _pageLoading = true;
+        _bill = null;
+        StateHasChanged();
+
+        try
+        {
+            if (!_expenseAccounts.Any())
+            {
+                var allAccounts = await AccountService.GetAllAccountsAsync();
+                _expenseAccounts = allAccounts
+                    .Where(a => a.IsActive && a.AccountType == AccountType.Expense)
+                    .ToList();
+            }
+
+            if (!_vendors.Any())
+            {
+                _vendors = (await VendorService.GetAllVendorsAsync())
+                    .Where(v => v.IsActive).ToList();
+            }
+
+            if (IsViewMode)
+            {
+                _bill = await BillService.GetBillByIdAsync(Id!.Value);
+
+                if (_bill is not null)
+                {
+                    _billDate = _bill.BillDate.ToLocalTime().Date;
+                    _dueDate = _bill.DueDate.ToLocalTime().Date;
+                    _taxRate = _bill.TaxRate;
+                    _notes = _bill.Notes;
+                    _lines = _bill.Lines.Select(l => new BillLineModel
+                    {
+                        Description = l.Description,
+                        Quantity = l.Quantity,
+                        UnitPrice = l.UnitPrice,
+                        AccountId = l.AccountId,
+                        AccountName = l.AccountName
+                    }).ToList();
+                }
+            }
+            else
+            {
+                _selectedVendor = null;
+                _billDate = DateTime.Today;
+                _dueDate = DateTime.Today.AddDays(30);
+                _taxRate = 0;
+                _notes = null;
+                _lines = [new BillLineModel()];
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error loading bill: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _pageLoading = false;
+        }
+    }
+
+    private async Task<IEnumerable<VendorDto>> SearchVendorsAsync(string value, CancellationToken ct)
+    {
+        await Task.CompletedTask;
+        if (string.IsNullOrWhiteSpace(value)) return _vendors;
+        return _vendors.Where(v => v.Name.Contains(value, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void AddLine()
+    {
+        _lines.Add(new BillLineModel());
+    }
+
+    private void RemoveLine(BillLineModel line)
+    {
+        if (_lines.Count > 1)
+            _lines.Remove(line);
+    }
+
+    private void RecalculateTotals(decimal _) => StateHasChanged();
+
+    private async Task SaveAsync()
+    {
+        if (!CanSave) return;
+
+        _saving = true;
+        try
+        {
+            var dto = new CreateBillDto
+            {
+                VendorId = _selectedVendor!.Id,
+                BillDate = _billDate!.Value,
+                DueDate = _dueDate!.Value,
+                TaxRate = _taxRate,
+                Notes = _notes,
+                ReferenceNumber = _referenceNumber,
+                Lines = _lines
+                    .Where(l => !string.IsNullOrWhiteSpace(l.Description))
+                    .Select(l => new CreateBillLineDto
+                    {
+                        Description = l.Description,
+                        Quantity = l.Quantity,
+                        UnitPrice = l.UnitPrice,
+                        AccountId = l.AccountId
+                    })
+                    .ToList()
+            };
+
+            var created = await BillService.CreateBillAsync(dto);
+            Snackbar.Add($"Bill {created.BillNumber} saved successfully.", Severity.Success);
+            Navigation.NavigateTo($"/bills/{created.Id}");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error saving bill: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ReceiveBillAsync()
+    {
+        if (_bill is null) return;
+        _saving = true;
+        try
+        {
+            _bill = await BillService.ReceiveBillAsync(_bill.Id);
+            Snackbar.Add($"Bill {_bill.BillNumber} marked as received.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error updating bill: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task VoidBillAsync()
+    {
+        if (_bill is null) return;
+        _saving = true;
+        try
+        {
+            await BillService.VoidBillAsync(_bill.Id);
+            Snackbar.Add($"Bill {_bill.BillNumber} has been voided.", Severity.Warning);
+            _bill = await BillService.GetBillByIdAsync(_bill.Id);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error voiding bill: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task OpenPaymentDialog()
+    {
+        if (_bill is null) return;
+
+        var parameters = new DialogParameters
+        {
+            { "MaxAmount", _bill.BalanceDue }
+        };
+        var options = new DialogOptions
+        {
+            CloseOnEscapeKey = true,
+            MaxWidth = MaxWidth.ExtraSmall,
+            FullWidth = true
+        };
+
+        var dialog = await DialogService.ShowAsync<RecordBillPaymentDialog>("Record Payment", parameters, options);
+        var result = await dialog.Result;
+
+        if (!result!.Canceled && result.Data is RecordBillPaymentDialog.PaymentFormModel payment)
+        {
+            _saving = true;
+            try
+            {
+                await BillService.RecordPaymentAsync(
+                    _bill.Id,
+                    payment.Amount,
+                    payment.Method,
+                    payment.PaymentDate);
+
+                Snackbar.Add($"Payment of {payment.Amount.ToString("C")} recorded.", Severity.Success);
+                _bill = await BillService.GetBillByIdAsync(_bill.Id);
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add($"Error recording payment: {ex.Message}", Severity.Error);
+            }
+            finally
+            {
+                _saving = false;
+            }
+        }
+    }
+
+    private static Color GetStatusColor(BillStatus status) => status switch
+    {
+        BillStatus.Draft         => Color.Default,
+        BillStatus.Received      => Color.Info,
+        BillStatus.PartiallyPaid => Color.Warning,
+        BillStatus.Paid          => Color.Success,
+        BillStatus.Overdue       => Color.Error,
+        BillStatus.Voided        => Color.Dark,
+        _                        => Color.Default
+    };
+
+    private static string GetStatusLabel(BillStatus status) => status switch
+    {
+        BillStatus.PartiallyPaid => "Partially Paid",
+        _ => status.ToString()
+    };
+
+    private class BillLineModel
+    {
+        public string Description { get; set; } = string.Empty;
+        public decimal Quantity { get; set; } = 1;
+        public decimal UnitPrice { get; set; }
+        public int? AccountId { get; set; }
+        public string? AccountName { get; set; }
+    }
+}

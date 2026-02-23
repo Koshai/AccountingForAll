@@ -1,0 +1,721 @@
+@page "/journal-entries/new"
+@page "/journal-entries/{Id:int}"
+@rendermode InteractiveServer
+
+@using Accounting.Application.Interfaces
+@using Accounting.Application.DTOs
+@using Accounting.Domain.Enums
+
+@inject IJournalEntryService JournalEntryService
+@inject IChartOfAccountsService AccountService
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+
+<PageTitle>@(IsViewMode ? $"Journal Entry {_entry?.EntryNumber}" : "New Journal Entry") - LedgerLite</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-4" Spacing="2">
+                   <MudIconButton Icon="@Icons.Material.Filled.ArrowBack"
+                   Color="Color.Default"
+                   OnClick="@(() => Navigation.NavigateTo("/journal-entries"))" />
+    <MudText Typo="Typo.h4">
+        @if (IsViewMode)
+        {
+            <span>@_entry?.EntryNumber</span>
+        }
+        else
+        {
+            <span>New Journal Entry</span>
+        }
+    </MudText>
+    @if (IsViewMode && _entry is not null)
+    {
+        <MudChip T="string"
+                 Color="@GetStatusColor(_entry.Status)"
+                 Size="Size.Medium"
+                 Variant="Variant.Filled"
+                 Class="ml-2">
+            @_entry.StatusName
+        </MudChip>
+    }
+</MudStack>
+
+@if (!IsViewMode)
+{
+    <LearnPanel Title="Learn: How to Create a Journal Entry" StartExpanded="true">
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.body2">
+                You're about to record a financial transaction. Here's what you need to know:
+            </MudText>
+            <MudGrid>
+                <MudItem xs="12" md="4">
+                    <MudPaper Elevation="0" Class="pa-3 rounded-lg ll-elevated" Style="border-left: 3px solid #4caf50;">
+                        <MudText Typo="Typo.subtitle2" Style="color:#4caf50; font-weight:700">Step 1: Set the Date</MudText>
+                        <MudText Typo="Typo.caption">When did this transaction happen? Use today's date for current transactions.</MudText>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="12" md="4">
+                    <MudPaper Elevation="0" Class="pa-3 rounded-lg ll-elevated" Style="border-left: 3px solid #2196f3;">
+                        <MudText Typo="Typo.subtitle2" Style="color:#2196f3; font-weight:700">Step 2: Add Lines</MudText>
+                        <MudText Typo="Typo.caption">Each line picks an account and enters either a Debit or Credit amount. You need at least 2 lines.</MudText>
+                    </MudPaper>
+                </MudItem>
+                <MudItem xs="12" md="4">
+                    <MudPaper Elevation="0" Class="pa-3 rounded-lg ll-elevated" Style="border-left: 3px solid #9c27b0;">
+                        <MudText Typo="Typo.subtitle2" Style="color:#9c27b0; font-weight:700">Step 3: Balance It</MudText>
+                        <MudText Typo="Typo.caption">Total Debits must equal Total Credits. The system will show you a green checkmark when balanced.</MudText>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+            <MudAlert Severity="Severity.Info" Variant="Variant.Text" Dense="true">
+                <strong>Debit vs Credit cheat sheet:</strong> Debits increase Assets and Expenses. Credits increase Liabilities, Equity, and Revenue.
+                Don't worry — most people find this confusing at first. The system won't let you save an unbalanced entry!
+            </MudAlert>
+        </MudStack>
+    </LearnPanel>
+}
+
+@if (_pageLoading)
+{
+    <MudPaper Elevation="0" Class="pa-8 ll-bento-card">
+        <MudStack AlignItems="AlignItems.Center" Spacing="3">
+            <MudProgressCircular Color="Color.Primary" Indeterminate="true" Size="Size.Large" />
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Loading...</MudText>
+        </MudStack>
+    </MudPaper>
+}
+else if (IsViewMode && _entry is null)
+{
+    <MudAlert Severity="Severity.Error">Journal entry not found.</MudAlert>
+}
+else
+{
+    <MudGrid>
+        <MudItem xs="12" md="8">
+
+            @* Header fields *@
+            <MudPaper Elevation="0" Class="pa-4 mb-4 ll-bento-card">
+                <MudText Typo="Typo.h6" Class="mb-3">Entry Details</MudText>
+                <MudGrid>
+                    <MudItem xs="12" sm="4">
+                        <MudDatePicker Label="Entry Date"
+                                       @bind-Date="_entryDate"
+                                       Required="true"
+                                       RequiredError="Date is required"
+                                       DateFormat="MM/dd/yyyy"
+                                       Variant="Variant.Outlined"
+                                       Disabled="@IsReadOnly" />
+                    </MudItem>
+                    <MudItem xs="12" sm="8">
+                        <MudTextField T="string"
+                                      Label="Description"
+                                      @bind-Value="_description"
+                                      Placeholder="e.g. Monthly depreciation entry"
+                                      Variant="Variant.Outlined"
+                                      Disabled="@IsReadOnly"
+                                      MaxLength="500" />
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <MudTextField T="string"
+                                      Label="Reference"
+                                      @bind-Value="_reference"
+                                      Placeholder="e.g. INV-0042"
+                                      Variant="Variant.Outlined"
+                                      Disabled="@IsReadOnly"
+                                      HelperText="Optional reference number" />
+                    </MudItem>
+                    @if (IsViewMode && _entry is not null)
+                    {
+                        <MudItem xs="12" sm="4">
+                            <MudTextField T="string"
+                                          Label="Entry Number"
+                                          Value="@_entry.EntryNumber"
+                                          Variant="Variant.Outlined"
+                                          ReadOnly="true" />
+                        </MudItem>
+                        <MudItem xs="12" sm="4">
+                            <MudTextField T="string"
+                                          Label="Created By"
+                                          Value="@(_entry.CreatedBy ?? "—")"
+                                          Variant="Variant.Outlined"
+                                          ReadOnly="true" />
+                        </MudItem>
+                    }
+                </MudGrid>
+            </MudPaper>
+
+            @* Line items *@
+            <MudPaper Elevation="0" Class="pa-4 mb-4 ll-bento-card">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-1">
+                    <MudText Typo="Typo.h6">Line Items</MudText>
+                    @if (!IsReadOnly)
+                    {
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Add"
+                                   Size="Size.Small"
+                                   OnClick="AddLine">
+                            Add Line
+                        </MudButton>
+                    }
+                </MudStack>
+
+                @if (!IsReadOnly)
+                {
+                    <MudAlert Severity="Severity.Info" Variant="Variant.Text" Class="mb-3" Dense="true">
+                        Every transaction needs at least two lines, and debits must equal credits (double-entry bookkeeping).
+                    </MudAlert>
+                }
+
+                <MudTable Items="_lines"
+                          Dense="true"
+                          Hover="true"
+                          Striped="true"
+                          Elevation="0"
+                          Class="line-items-table">
+                    <HeaderContent>
+                        <MudTh Style="width: 35%">Account</MudTh>
+                        <MudTh Style="width: 20%">
+                            <MudStack Row AlignItems="AlignItems.Center" Spacing="1">
+                                <span>Debit</span>
+                                <HintIcon Text="A debit increases Asset and Expense accounts, and decreases Liability, Equity, and Revenue accounts." />
+                            </MudStack>
+                        </MudTh>
+                        <MudTh Style="width: 20%">
+                            <MudStack Row AlignItems="AlignItems.Center" Spacing="1">
+                                <span>Credit</span>
+                                <HintIcon Text="A credit increases Liability, Equity, and Revenue accounts, and decreases Asset and Expense accounts." />
+                            </MudStack>
+                        </MudTh>
+                        <MudTh Style="width: 20%">Memo</MudTh>
+                        @if (!IsReadOnly)
+                        {
+                            <MudTh Style="width: 5%"></MudTh>
+                        }
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd>
+                            @if (IsReadOnly)
+                            {
+                                <MudStack Spacing="0">
+                                    <MudText Typo="Typo.body2">@context.AccountNumber</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@context.AccountName</MudText>
+                                </MudStack>
+                            }
+                            else
+                            {
+                                <MudAutocomplete T="AccountDto"
+                                                 Value="context.SelectedAccount"
+                                                 ValueChanged="@(a => OnAccountSelected(context, a))"
+                                                 SearchFunc="SearchAccountsAsync"
+                                                 ToStringFunc="@(a => a is null ? string.Empty : $"{a.AccountNumber} — {a.Name}")"
+                                                 Label=""
+                                                 Placeholder="Search account..."
+                                                 Variant="Variant.Outlined"
+                                                 Margin="Margin.Dense"
+                                                 Dense="true"
+                                                 ResetValueOnEmptyText="false"
+                                                 CoerceText="false"
+                                                 CoerceValue="false"
+                                                 MinCharacters="0"
+                                                 MaxItems="20" />
+                            }
+                        </MudTd>
+                        <MudTd>
+                            @if (IsReadOnly)
+                            {
+                                <MudText Typo="Typo.body2">
+                                    @(context.DebitAmount > 0 ? context.DebitAmount.ToString("C") : "—")
+                                </MudText>
+                            }
+                            else
+                            {
+                                <MudNumericField T="decimal"
+                                                 Value="context.DebitAmount"
+                                                 ValueChanged="@(v => OnDebitChanged(context, v))"
+                                                 Label=""
+                                                 Format="F2"
+                                                 Min="0"
+                                                 Variant="Variant.Outlined"
+                                                 Margin="Margin.Dense"
+                                                 Disabled="@(context.CreditAmount > 0)" />
+                            }
+                        </MudTd>
+                        <MudTd>
+                            @if (IsReadOnly)
+                            {
+                                <MudText Typo="Typo.body2">
+                                    @(context.CreditAmount > 0 ? context.CreditAmount.ToString("C") : "—")
+                                </MudText>
+                            }
+                            else
+                            {
+                                <MudNumericField T="decimal"
+                                                 Value="context.CreditAmount"
+                                                 ValueChanged="@(v => OnCreditChanged(context, v))"
+                                                 Label=""
+                                                 Format="F2"
+                                                 Min="0"
+                                                 Variant="Variant.Outlined"
+                                                 Margin="Margin.Dense"
+                                                 Disabled="@(context.DebitAmount > 0)" />
+                            }
+                        </MudTd>
+                        <MudTd>
+                            @if (IsReadOnly)
+                            {
+                                <MudText Typo="Typo.body2">@(string.IsNullOrWhiteSpace(context.Memo) ? "—" : context.Memo)</MudText>
+                            }
+                            else
+                            {
+                                <MudTextField T="string"
+                                              @bind-Value="context.Memo"
+                                              Label=""
+                                              Placeholder="Optional memo"
+                                              Variant="Variant.Outlined"
+                                              Margin="Margin.Dense" />
+                            }
+                        </MudTd>
+                        @if (!IsReadOnly)
+                        {
+                            <MudTd>
+                                <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline"
+                                               Color="Color.Error"
+                                               Size="Size.Small"
+                                               Disabled="@(_lines.Count <= 2)"
+                                               OnClick="@(() => RemoveLine(context))" />
+                            </MudTd>
+                        }
+                    </RowTemplate>
+                </MudTable>
+
+                @* Totals footer *@
+                <MudDivider Class="my-3" />
+                <MudGrid Justify="Justify.FlexEnd">
+                    <MudItem xs="12" sm="6" md="5">
+                        <MudPaper Elevation="0" Class="pa-3 ll-elevated" Style="background: var(--mud-palette-background-grey);">
+                            <MudStack Spacing="1">
+                                <MudStack Row="true" Justify="Justify.SpaceBetween">
+                                    <MudText Typo="Typo.body2" Class="font-weight-medium">Total Debits</MudText>
+                                    <MudText Typo="Typo.body2" Class="font-weight-bold">@TotalDebits.ToString("C")</MudText>
+                                </MudStack>
+                                <MudStack Row="true" Justify="Justify.SpaceBetween">
+                                    <MudText Typo="Typo.body2" Class="font-weight-medium">Total Credits</MudText>
+                                    <MudText Typo="Typo.body2" Class="font-weight-bold">@TotalCredits.ToString("C")</MudText>
+                                </MudStack>
+                                <MudDivider />
+                                <MudStack Row="true" Justify="Justify.SpaceBetween">
+                                    <MudText Typo="Typo.body2"
+                                             Class="font-weight-medium"
+                                             Color="@(IsBalanced ? Color.Success : Color.Error)">
+                                        Difference
+                                    </MudText>
+                                    <MudText Typo="Typo.body2"
+                                             Class="font-weight-bold"
+                                             Color="@(IsBalanced ? Color.Success : Color.Error)">
+                                        @Difference.ToString("C")
+                                    </MudText>
+                                </MudStack>
+                                @if (!IsBalanced && (TotalDebits > 0 || TotalCredits > 0))
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Error">
+                                        Debits and credits must be equal to save.
+                                    </MudText>
+                                }
+                                @if (IsBalanced && TotalDebits > 0)
+                                {
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                        <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
+                                        <MudText Typo="Typo.caption" Color="Color.Success">Entry is balanced</MudText>
+                                    </MudStack>
+                                }
+                            </MudStack>
+                        </MudPaper>
+                    </MudItem>
+                </MudGrid>
+            </MudPaper>
+
+        </MudItem>
+
+        @* Action sidebar *@
+        <MudItem xs="12" md="4">
+            <MudPaper Elevation="0" Class="pa-4 ll-bento-card">
+                <MudText Typo="Typo.h6" Class="mb-3">Actions</MudText>
+
+                @if (IsViewMode && _entry is not null)
+                {
+                    @* View mode actions *@
+                    <MudStack Spacing="2">
+                        @if (_entry.Status == TransactionStatus.Draft)
+                        {
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Success"
+                                       StartIcon="@Icons.Material.Filled.CheckCircle"
+                                       FullWidth="true"
+                                       Disabled="@_saving"
+                                       OnClick="PostEntryAsync">
+                                @if (_saving)
+                                {
+                                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                                    <span>Posting...</span>
+                                }
+                                else
+                                {
+                                    <span>Post Entry</span>
+                                }
+                            </MudButton>
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Error"
+                                       StartIcon="@Icons.Material.Filled.Block"
+                                       FullWidth="true"
+                                       Disabled="@_saving"
+                                       OnClick="VoidEntryAsync">
+                                Void Entry
+                            </MudButton>
+                        }
+                        @if (_entry.Status == TransactionStatus.Posted)
+                        {
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Error"
+                                       StartIcon="@Icons.Material.Filled.Block"
+                                       FullWidth="true"
+                                       Disabled="@_saving"
+                                       OnClick="VoidEntryAsync">
+                                Void Entry
+                            </MudButton>
+                        }
+                        @if (_entry.Status == TransactionStatus.Voided)
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense="true">This entry has been voided and cannot be modified.</MudAlert>
+                        }
+                        <MudButton Variant="Variant.Text"
+                                   Color="Color.Default"
+                                   StartIcon="@Icons.Material.Filled.ArrowBack"
+                                   FullWidth="true"
+                                   OnClick="@(() => Navigation.NavigateTo("/journal-entries"))">
+                            Back to List
+                        </MudButton>
+                    </MudStack>
+                }
+                else
+                {
+                    @* Create mode actions *@
+                    <MudStack Spacing="2">
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Save"
+                                   FullWidth="true"
+                                   Disabled="@(_saving || !CanSave)"
+                                   OnClick="@(() => SaveAsync(post: false))">
+                            @if (_saving && !_postingAfterSave)
+                            {
+                                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                                <span>Saving...</span>
+                            }
+                            else
+                            {
+                                <span>Save as Draft</span>
+                            }
+                        </MudButton>
+
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Success"
+                                   StartIcon="@Icons.Material.Filled.CheckCircle"
+                                   FullWidth="true"
+                                   Disabled="@(_saving || !CanSave)"
+                                   OnClick="@(() => SaveAsync(post: true))">
+                            @if (_saving && _postingAfterSave)
+                            {
+                                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                                <span>Posting...</span>
+                            }
+                            else
+                            {
+                                <span>Save &amp; Post</span>
+                            }
+                        </MudButton>
+
+                        <MudDivider />
+
+                        <MudButton Variant="Variant.Text"
+                                   Color="Color.Default"
+                                   StartIcon="@Icons.Material.Filled.ArrowBack"
+                                   FullWidth="true"
+                                   Disabled="@_saving"
+                                   OnClick="@(() => Navigation.NavigateTo("/journal-entries"))">
+                            Cancel
+                        </MudButton>
+                    </MudStack>
+
+                    <MudDivider Class="my-4" />
+
+                    <MudStack Spacing="1">
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            <MudIcon Icon="@Icons.Material.Filled.Info" Size="Size.Small" Class="mr-1" Style="vertical-align: middle;" />
+                            <strong>Save as Draft</strong> stores the entry without affecting account balances.
+                        </MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            <MudIcon Icon="@Icons.Material.Filled.Info" Size="Size.Small" Class="mr-1" Style="vertical-align: middle;" />
+                            <strong>Save &amp; Post</strong> immediately records the entry and updates account balances.
+                        </MudText>
+                    </MudStack>
+                }
+
+                @if (!IsBalanced && !IsReadOnly && (TotalDebits > 0 || TotalCredits > 0))
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">
+                        Debits (@TotalDebits.ToString("C")) must equal credits (@TotalCredits.ToString("C")).
+                    </MudAlert>
+                }
+                @if (!HasMinimumLines && !IsReadOnly)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                        At least two line items with accounts are required.
+                    </MudAlert>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    <GuidedTour Steps="_createTourSteps" />
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private List<TourStepModel> _createTourSteps =
+    [
+        new() { Title = "Entry Date & Description", Description = "Set the date this transaction happened and add a description. The description helps you remember what this entry was for when reviewing later." },
+        new() { Title = "Line Items — The Heart of Double-Entry", Description = "Each line picks an account and enters either a Debit or Credit amount. You need at least two lines.", Hint = "Rule of thumb: Debits go on the left (increase assets/expenses), Credits on the right (increase liabilities/equity/revenue)." },
+        new() { Title = "Account Search", Description = "Start typing an account name or number to search. The dropdown shows all active accounts with their numbers for easy identification." },
+        new() { Title = "Balance Check", Description = "The totals panel shows Total Debits, Total Credits, and the Difference. A green checkmark appears when they're equal — that means your entry is balanced and ready to save.", Hint = "The system won't let you save an unbalanced entry. This is your safety net!" },
+        new() { Title = "Save Options", Description = "'Save as Draft' stores the entry without affecting balances — useful for entries you want to review first. 'Save & Post' immediately records it and updates all account balances." }
+    ];
+
+    private bool _pageLoading = true;
+    private bool _saving = false;
+    private bool _postingAfterSave = false;
+
+    private JournalEntryDto? _entry;
+    private List<AccountDto> _accounts = [];
+
+    private DateTime? _entryDate = DateTime.Today;
+    private string? _description;
+    private string? _reference;
+
+    private List<LineItemModel> _lines = [];
+
+    private bool IsViewMode => Id.HasValue;
+    private bool IsReadOnly => IsViewMode && _entry?.Status != TransactionStatus.Draft;
+
+    private decimal TotalDebits => _lines.Sum(l => l.DebitAmount);
+    private decimal TotalCredits => _lines.Sum(l => l.CreditAmount);
+    private decimal Difference => Math.Abs(TotalDebits - TotalCredits);
+    private bool IsBalanced => TotalDebits == TotalCredits && TotalDebits > 0;
+    private bool HasMinimumLines => _lines.Count(l => l.SelectedAccount is not null) >= 2;
+    private bool CanSave => IsBalanced && HasMinimumLines && _entryDate.HasValue;
+
+    private int? _lastLoadedId = int.MinValue;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Id == _lastLoadedId) return;
+        _lastLoadedId = Id;
+
+        _pageLoading = true;
+        _entry = null;
+        StateHasChanged();
+
+        try
+        {
+            if (!_accounts.Any())
+                _accounts = (await AccountService.GetAllAccountsAsync()).Where(a => a.IsActive).ToList();
+
+            if (IsViewMode)
+            {
+                _entry = await JournalEntryService.GetEntryByIdAsync(Id!.Value);
+
+                if (_entry is not null)
+                {
+                    _entryDate = _entry.EntryDate.ToLocalTime().Date;
+                    _description = _entry.Description;
+                    _reference = _entry.Reference;
+                    _lines = _entry.Lines.Select(l => new LineItemModel
+                    {
+                        SelectedAccount = _accounts.FirstOrDefault(a => a.Id == l.AccountId)
+                                          ?? new AccountDto { Id = l.AccountId, AccountNumber = l.AccountNumber, Name = l.AccountName },
+                        DebitAmount = l.DebitAmount,
+                        CreditAmount = l.CreditAmount,
+                        Memo = l.Memo
+                    }).ToList();
+                }
+            }
+            else
+            {
+                _entryDate = DateTime.Today;
+                _description = null;
+                _reference = null;
+                _lines = [new LineItemModel(), new LineItemModel()];
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error loading entry: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _pageLoading = false;
+        }
+    }
+
+    private async Task<IEnumerable<AccountDto>> SearchAccountsAsync(string value, CancellationToken ct)
+    {
+        await Task.CompletedTask;
+        if (string.IsNullOrWhiteSpace(value))
+            return _accounts;
+
+        var lower = value.ToLowerInvariant();
+        return _accounts.Where(a =>
+            a.AccountNumber.ToLowerInvariant().Contains(lower) ||
+            a.Name.ToLowerInvariant().Contains(lower));
+    }
+
+    private void OnAccountSelected(LineItemModel line, AccountDto? account)
+    {
+        line.SelectedAccount = account;
+    }
+
+    private void OnDebitChanged(LineItemModel line, decimal value)
+    {
+        line.DebitAmount = value;
+        if (value > 0)
+            line.CreditAmount = 0;
+    }
+
+    private void OnCreditChanged(LineItemModel line, decimal value)
+    {
+        line.CreditAmount = value;
+        if (value > 0)
+            line.DebitAmount = 0;
+    }
+
+    private void AddLine()
+    {
+        _lines.Add(new LineItemModel());
+    }
+
+    private void RemoveLine(LineItemModel line)
+    {
+        if (_lines.Count > 2)
+            _lines.Remove(line);
+    }
+
+    private async Task SaveAsync(bool post)
+    {
+        if (!CanSave) return;
+
+        _saving = true;
+        _postingAfterSave = post;
+
+        try
+        {
+            var dto = new CreateJournalEntryDto
+            {
+                EntryDate = _entryDate!.Value,
+                Description = _description,
+                Reference = _reference,
+                Lines = _lines
+                    .Where(l => l.SelectedAccount is not null)
+                    .Select(l => new CreateJournalEntryLineDto
+                    {
+                        AccountId = l.SelectedAccount!.Id,
+                        DebitAmount = l.DebitAmount,
+                        CreditAmount = l.CreditAmount,
+                        Memo = l.Memo
+                    })
+                    .ToList()
+            };
+
+            var created = await JournalEntryService.CreateEntryAsync(dto, createdBy: "system");
+
+            if (post)
+            {
+                await JournalEntryService.PostEntryAsync(created.Id, postedBy: "system");
+                Snackbar.Add($"Journal entry {created.EntryNumber} saved and posted successfully.", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add($"Journal entry {created.EntryNumber} saved as draft.", Severity.Success);
+            }
+
+            Navigation.NavigateTo($"/journal-entries/{created.Id}");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error saving journal entry: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+            _postingAfterSave = false;
+        }
+    }
+
+    private async Task PostEntryAsync()
+    {
+        if (_entry is null) return;
+        _saving = true;
+        try
+        {
+            await JournalEntryService.PostEntryAsync(_entry.Id, postedBy: "system");
+            Snackbar.Add($"Journal entry {_entry.EntryNumber} posted successfully.", Severity.Success);
+            _entry = await JournalEntryService.GetEntryByIdAsync(_entry.Id);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error posting entry: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task VoidEntryAsync()
+    {
+        if (_entry is null) return;
+        _saving = true;
+        try
+        {
+            await JournalEntryService.VoidEntryAsync(_entry.Id);
+            Snackbar.Add($"Journal entry {_entry.EntryNumber} has been voided.", Severity.Warning);
+            _entry = await JournalEntryService.GetEntryByIdAsync(_entry.Id);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error voiding entry: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private static Color GetStatusColor(TransactionStatus status) => status switch
+    {
+        TransactionStatus.Draft   => Color.Default,
+        TransactionStatus.Posted  => Color.Success,
+        TransactionStatus.Voided  => Color.Error,
+        _                         => Color.Default
+    };
+
+    private class LineItemModel
+    {
+        public AccountDto? SelectedAccount { get; set; }
+        public decimal DebitAmount { get; set; }
+        public decimal CreditAmount { get; set; }
+        public string? Memo { get; set; }
+
+        public string AccountNumber => SelectedAccount?.AccountNumber ?? string.Empty;
+        public string AccountName => SelectedAccount?.Name ?? string.Empty;
+    }
+}

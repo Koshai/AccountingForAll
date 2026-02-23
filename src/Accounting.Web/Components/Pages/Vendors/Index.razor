@@ -1,0 +1,282 @@
+@page "/vendors"
+@rendermode InteractiveServer
+
+@using Accounting.Application.Interfaces
+@using Accounting.Application.DTOs
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize]
+
+@inject IVendorService VendorService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Vendors</PageTitle>
+
+<MudStack Spacing="4">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+        <MudStack Spacing="0">
+            <MudText Typo="Typo.h5" Class="fw-bold">Vendors</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Manage your vendor accounts and contacts</MudText>
+        </MudStack>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.AddBusiness"
+                   OnClick="OpenAddDialog"
+                   Disabled="_loading">
+            Add Vendor
+        </MudButton>
+    </MudStack>
+
+    <MudPaper Elevation="0" Class="pa-4 rounded-lg ll-bento-card">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-4">
+            <MudTextField @bind-Value="_searchText"
+                          Placeholder="Search by name, email or phone..."
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Clearable="true"
+                          OnClearButtonClick="() => _searchText = string.Empty"
+                          Class="flex-grow-1"
+                          Style="max-width: 420px;" />
+            <MudChipSet T="string" @bind-SelectedValue="_statusFilter" SelectionMode="SelectionMode.SingleSelection">
+                <MudChip T="string" Value="@("all")" Variant="Variant.Outlined" Color="Color.Default">All</MudChip>
+                <MudChip T="string" Value="@("active")" Variant="Variant.Outlined" Color="Color.Success">Active</MudChip>
+                <MudChip T="string" Value="@("inactive")" Variant="Variant.Outlined" Color="Color.Error">Inactive</MudChip>
+            </MudChipSet>
+        </MudStack>
+
+        <MudDataGrid T="VendorDto"
+                     Items="FilteredVendors"
+                     Loading="_loading"
+                     Hover="true"
+                     Striped="false"
+                     Dense="false"
+                     Elevation="0"
+                     SortMode="SortMode.Multiple"
+                     Filterable="false"
+                     QuickFilter="@_quickFilter">
+            <Columns>
+                <PropertyColumn Property="x => x.Name" Title="Name" Sortable="true">
+                    <CellTemplate>
+                        <MudStack Spacing="0">
+                            <MudText Typo="Typo.body1" Class="fw-semibold">@context.Item.Name</MudText>
+                            @if (!string.IsNullOrWhiteSpace(context.Item.City) || !string.IsNullOrWhiteSpace(context.Item.Country))
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    @string.Join(", ", new[] { context.Item.City, context.Item.Country }.Where(s => !string.IsNullOrWhiteSpace(s)))
+                                </MudText>
+                            }
+                        </MudStack>
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <PropertyColumn Property="x => x.Email" Title="Email" Sortable="true">
+                    <CellTemplate>
+                        @if (!string.IsNullOrWhiteSpace(context.Item.Email))
+                        {
+                            <MudLink Href="@($"mailto:{context.Item.Email}")" Color="Color.Primary" Typo="Typo.body2">
+                                @context.Item.Email
+                            </MudLink>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">—</MudText>
+                        }
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <PropertyColumn Property="x => x.Phone" Title="Phone" Sortable="false">
+                    <CellTemplate>
+                        @if (!string.IsNullOrWhiteSpace(context.Item.Phone))
+                        {
+                            <MudText Typo="Typo.body2">@context.Item.Phone</MudText>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">—</MudText>
+                        }
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <PropertyColumn Property="x => x.OutstandingBalance" Title="Outstanding Balance" Sortable="true">
+                    <CellTemplate>
+                        @if (context.Item.OutstandingBalance > 0)
+                        {
+                            <MudChip T="string"
+                                     Color="Color.Warning"
+                                     Variant="Variant.Filled"
+                                     Size="Size.Small"
+                                     Icon="@Icons.Material.Filled.Warning"
+                                     Class="fw-semibold">
+                                @context.Item.OutstandingBalance.ToString("C")
+                            </MudChip>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Success" Class="fw-semibold">$0.00</MudText>
+                        }
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <PropertyColumn Property="x => x.IsActive" Title="Status" Sortable="true">
+                    <CellTemplate>
+                        @if (context.Item.IsActive)
+                        {
+                            <MudChip T="string" Color="Color.Success" Variant="Variant.Filled" Size="Size.Small">Active</MudChip>
+                        }
+                        else
+                        {
+                            <MudChip T="string" Color="Color.Default" Variant="Variant.Outlined" Size="Size.Small">Inactive</MudChip>
+                        }
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <TemplateColumn Title="" Sortable="false" HeaderStyle="width: 100px">
+                    <CellTemplate>
+                        <MudStack Row="true" Spacing="0" Justify="Justify.FlexEnd">
+                            <MudIconButton Icon="@Icons.Material.Filled.Edit"
+                                           Size="Size.Small"
+                                           Color="Color.Primary"
+                                           title="Edit vendor"
+                                           OnClick="() => OpenEditDialog(context.Item)" />
+                            <MudIconButton Icon="@(context.Item.IsActive ? Icons.Material.Filled.BusinessCenter : Icons.Material.Filled.AddBusiness)"
+                                           Size="Size.Small"
+                                           Color="@(context.Item.IsActive ? Color.Error : Color.Success)"
+                                           title="@(context.Item.IsActive ? "Deactivate" : "Activate")"
+                                           OnClick="() => ToggleActive(context.Item)" />
+                        </MudStack>
+                    </CellTemplate>
+                </TemplateColumn>
+            </Columns>
+
+            <NoRecordsContent>
+                <MudStack AlignItems="AlignItems.Center" Spacing="2" Class="py-8">
+                    <MudIcon Icon="@Icons.Material.Filled.Business" Color="Color.Secondary" Style="font-size: 3rem;" />
+                    <MudText Typo="Typo.h6" Color="Color.Secondary">No vendors found</MudText>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">
+                        @if (!string.IsNullOrWhiteSpace(_searchText))
+                        {
+                            @("Try adjusting your search or filter.")
+                        }
+                        else
+                        {
+                            @("Get started by adding your first vendor.")
+                        }
+                    </MudText>
+                </MudStack>
+            </NoRecordsContent>
+
+            <LoadingContent>
+                <MudStack AlignItems="AlignItems.Center" Class="py-8">
+                    <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+                </MudStack>
+            </LoadingContent>
+
+            <PagerContent>
+                <MudDataGridPager T="VendorDto" />
+            </PagerContent>
+        </MudDataGrid>
+    </MudPaper>
+</MudStack>
+
+<GuidedTour Steps="_tourSteps" />
+
+@code {
+    private List<TourStepModel> _tourSteps =
+    [
+        new() { Title = "Vendor List", Description = "Vendors are the companies and people you buy from. Track their contact info, payment terms, and what you owe them." },
+        new() { Title = "Outstanding Balance", Description = "Shows how much you owe this vendor from unpaid bills. Pay attention to vendors with high balances and upcoming due dates." },
+        new() { Title = "Add & Edit Vendors", Description = "Click 'Add Vendor' for new suppliers. Keep vendor records updated so bills and payments are tracked correctly." }
+    ];
+
+    private List<VendorDto> _vendors = [];
+    private bool _loading = true;
+    private string _searchText = string.Empty;
+    private string _statusFilter = "all";
+
+    private IEnumerable<VendorDto> FilteredVendors => _vendors.Where(v =>
+        _statusFilter switch
+        {
+            "active" => v.IsActive,
+            "inactive" => !v.IsActive,
+            _ => true
+        });
+
+    private Func<VendorDto, bool> _quickFilter => v =>
+    {
+        if (string.IsNullOrWhiteSpace(_searchText)) return true;
+        var term = _searchText.Trim();
+        return v.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || (v.Email?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (v.Phone?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false);
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadVendors();
+    }
+
+    private async Task LoadVendors()
+    {
+        _loading = true;
+        try
+        {
+            _vendors = await VendorService.GetAllVendorsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to load vendors: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OpenAddDialog()
+    {
+        var options = new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small, FullWidth = true };
+        var dialog = await DialogService.ShowAsync<VendorDialog>("Add Vendor", options);
+        var result = await dialog.Result;
+
+        if (!result!.Canceled)
+        {
+            await LoadVendors();
+            Snackbar.Add("Vendor created successfully.", Severity.Success);
+        }
+    }
+
+    private async Task OpenEditDialog(VendorDto vendor)
+    {
+        var parameters = new DialogParameters<VendorDialog>
+        {
+            { x => x.ExistingVendor, vendor }
+        };
+        var options = new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Small, FullWidth = true };
+        var dialog = await DialogService.ShowAsync<VendorDialog>("Edit Vendor", parameters, options);
+        var result = await dialog.Result;
+
+        if (!result!.Canceled)
+        {
+            await LoadVendors();
+            Snackbar.Add("Vendor updated successfully.", Severity.Success);
+        }
+    }
+
+    private async Task ToggleActive(VendorDto vendor)
+    {
+        try
+        {
+            await VendorService.ToggleVendorActiveAsync(vendor.Id);
+            await LoadVendors();
+            var status = !vendor.IsActive ? "activated" : "deactivated";
+            Snackbar.Add($"{vendor.Name} has been {status}.", Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to update vendor: {ex.Message}", Severity.Error);
+        }
+    }
+}

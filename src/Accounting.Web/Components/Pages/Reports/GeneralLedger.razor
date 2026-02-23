@@ -1,0 +1,388 @@
+@page "/general-ledger"
+@rendermode InteractiveServer
+
+@using Accounting.Application.Interfaces
+@using Accounting.Application.DTOs
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize]
+
+@inject IReportService ReportService
+@inject IChartOfAccountsService AccountService
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>General Ledger - LedgerLite</PageTitle>
+
+<style>
+    @@media print {
+        .no-print { display: none !important; }
+        .mud-paper { box-shadow: none !important; border: 1px solid #ddd; }
+        body { background: white !important; }
+    }
+
+    .ledger-row-debit  { background: rgba(25, 118, 210, 0.04); }
+    .ledger-row-credit { background: rgba(211, 47, 47, 0.04); }
+    .ledger-row:hover  { background: var(--mud-palette-action-hover) !important; }
+</style>
+
+@* Toolbar *@
+<div class="no-print">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-5">
+        <div>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                <MudIcon Icon="@Icons.Material.Filled.MenuBook" Color="Color.Primary" Style="font-size: 2rem;" />
+                <div>
+                    <MudText Typo="Typo.h4" Class="font-weight-bold">General Ledger</MudText>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">Account transaction history with running balance</MudText>
+                </div>
+            </MudStack>
+        </div>
+        <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center">
+            @if (_ledger is not null)
+            {
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Default"
+                           StartIcon="@Icons.Material.Filled.Print"
+                           OnClick="PrintLedger"
+                           Size="Size.Small">
+                    Print
+                </MudButton>
+            }
+            <MudButton Variant="Variant.Text"
+                       Color="Color.Default"
+                       StartIcon="@Icons.Material.Filled.ArrowBack"
+                       OnClick="@(() => Navigation.NavigateTo("/dashboard"))"
+                       Size="Size.Small">
+                Dashboard
+            </MudButton>
+        </MudStack>
+    </MudStack>
+
+    @* Filter Panel *@
+    <MudPaper Elevation="0" Class="pa-4 rounded-lg mb-5 no-print ll-bento-card">
+        <MudGrid>
+            <MudItem xs="12" sm="12" md="4">
+                <MudSelect T="int?"
+                           Label="Account"
+                           @bind-Value="_selectedAccountId"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense"
+                           HelperText="Select an account to view its ledger"
+                           AnchorOrigin="Origin.BottomCenter">
+                    <MudSelectItem T="int?" Value="null">-- Select Account --</MudSelectItem>
+                    @foreach (var account in _accounts)
+                    {
+                        <MudSelectItem T="int?" Value="@((int?)account.Id)">
+                            @account.AccountNumber &nbsp; @account.Name
+                        </MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <MudDatePicker Label="From Date"
+                               @bind-Date="_fromDate"
+                               DateFormat="MM/dd/yyyy"
+                               Variant="Variant.Outlined"
+                               Margin="Margin.Dense"
+                               PickerVariant="PickerVariant.Dialog" />
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <MudDatePicker Label="To Date"
+                               @bind-Date="_toDate"
+                               DateFormat="MM/dd/yyyy"
+                               Variant="Variant.Outlined"
+                               Margin="Margin.Dense"
+                               PickerVariant="PickerVariant.Dialog" />
+            </MudItem>
+            <MudItem xs="12" sm="12" md="2">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           FullWidth="true"
+                           StartIcon="@Icons.Material.Filled.MenuBook"
+                           OnClick="ViewLedgerAsync"
+                           Disabled="@(_loading || _selectedAccountId is null)">
+                    @if (_loading)
+                    {
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                        <span>Loading...</span>
+                    }
+                    else
+                    {
+                        <span>View Ledger</span>
+                    }
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+</div>
+
+<div class="no-print">
+    <LearnPanel Title="Learn: What is the General Ledger?" StartExpanded="false">
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.body2">
+                The <strong>General Ledger</strong> is the detailed transaction history for a specific account.
+                If the Chart of Accounts is your filing cabinet, the General Ledger shows what's inside each folder.
+            </MudText>
+            <MudText Typo="Typo.body2">
+                For any account, you can see every transaction that affected it, when it happened, and how it
+                changed the balance over time. The <strong>running balance</strong> updates after each transaction.
+            </MudText>
+            <MudAlert Severity="Severity.Info" Variant="Variant.Text" Dense="true">
+                <strong>When to use this:</strong> Want to know why your Cash account shows $5,000? Open the General Ledger
+                for Cash and you'll see every deposit, payment, and transfer that led to that balance.
+            </MudAlert>
+        </MudStack>
+    </LearnPanel>
+</div>
+
+@if (_accountsLoading)
+{
+    <MudStack AlignItems="AlignItems.Center" Justify="Justify.Center" Style="min-height: 20vh;">
+        <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-2">Loading accounts...</MudText>
+    </MudStack>
+}
+else if (_loading && _ledger is null)
+{
+    <MudStack AlignItems="AlignItems.Center" Justify="Justify.Center" Style="min-height: 40vh;">
+        <MudProgressCircular Color="Color.Primary" Indeterminate="true" Size="Size.Large" />
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-3">Loading ledger...</MudText>
+    </MudStack>
+}
+else if (_ledger is not null)
+{
+    <MudPaper Elevation="0" Class="pa-6 rounded-lg ll-bento-card">
+        @* Report Header *@
+        <MudStack AlignItems="AlignItems.Center" Class="mb-4">
+            <MudText Typo="Typo.h5" Class="font-weight-bold">LedgerLite</MudText>
+            <MudText Typo="Typo.h6">General Ledger</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                @_ledger.AccountNumber &nbsp; &mdash; &nbsp; @_ledger.AccountName
+            </MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                @_fromDate?.ToString("MMMM d, yyyy") — @_toDate?.ToString("MMMM d, yyyy")
+            </MudText>
+        </MudStack>
+
+        <MudDivider Class="mb-4" />
+
+        @* Opening Balance *@
+        <MudPaper Elevation="0" Class="pa-3 rounded mb-2 ll-elevated"
+                  Style="background: var(--mud-palette-background-grey); border-left: 4px solid var(--mud-palette-primary);">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudIcon Icon="@Icons.Material.Filled.PlayArrow" Color="Color.Primary" Size="Size.Small" />
+                    <MudText Typo="Typo.body2" Class="font-weight-bold">Opening Balance</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        as of @_fromDate?.ToString("MMM d, yyyy")
+                    </MudText>
+                </MudStack>
+                <MudText Typo="Typo.body1" Class="font-weight-bold" Color="Color.Primary">
+                    @_ledger.OpeningBalance.ToString("C")
+                </MudText>
+            </MudStack>
+        </MudPaper>
+
+        @* Transactions Table *@
+        @if (_ledger.Transactions.Count == 0)
+        {
+            <MudStack AlignItems="AlignItems.Center" Class="pa-8" Spacing="2">
+                <MudIcon Icon="@Icons.Material.Filled.SearchOff" Color="Color.Default" Style="font-size: 3rem; opacity: 0.25;" />
+                <MudText Typo="Typo.body1" Color="Color.Secondary">No transactions in this period</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Try expanding the date range to find transactions.
+                </MudText>
+            </MudStack>
+        }
+        else
+        {
+            <MudSimpleTable Hover="true" Dense="true" Style="width: 100%;" Class="mt-2">
+                <thead>
+                    <tr style="background: var(--mud-palette-background-grey);">
+                        <th style="padding: 10px 12px; text-align: left; white-space: nowrap;" class="ll-table-header">Date</th>
+                        <th style="padding: 10px 12px; text-align: left;" class="ll-table-header">Entry #</th>
+                        <th style="padding: 10px 12px; text-align: left;" class="ll-table-header">Description</th>
+                        <th style="padding: 10px 16px; text-align: right; white-space: nowrap;" class="ll-table-header">Debit</th>
+                        <th style="padding: 10px 16px; text-align: right; white-space: nowrap;" class="ll-table-header">Credit</th>
+                        <th style="padding: 10px 16px; text-align: right; white-space: nowrap;" class="ll-table-header">Balance</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var tx in _ledger.Transactions)
+                    {
+                        var rowClass = tx.Debit > 0 ? "ledger-row ledger-row-debit" : "ledger-row ledger-row-credit";
+                        <tr class="@rowClass" style="border-bottom: 1px solid var(--mud-palette-divider);">
+                            <td style="padding: 9px 12px; white-space: nowrap;">
+                                <MudText Typo="Typo.body2">@tx.Date.ToString("MM/dd/yyyy")</MudText>
+                            </td>
+                            <td style="padding: 9px 12px; white-space: nowrap;">
+                                <MudText Typo="Typo.body2" Style="font-family: monospace; font-size: 0.8rem; color: var(--mud-palette-text-secondary);">
+                                    @tx.EntryNumber
+                                </MudText>
+                            </td>
+                            <td style="padding: 9px 12px;">
+                                <MudText Typo="Typo.body2">@(tx.Description ?? "—")</MudText>
+                            </td>
+                            <td style="padding: 9px 16px; text-align: right; white-space: nowrap;">
+                                @if (tx.Debit > 0)
+                                {
+                                    <MudText Typo="Typo.body2" Color="Color.Primary" Class="font-weight-medium">
+                                        @tx.Debit.ToString("C")
+                                    </MudText>
+                                }
+                                else
+                                {
+                                    <MudText Typo="Typo.body2" Color="Color.Secondary">—</MudText>
+                                }
+                            </td>
+                            <td style="padding: 9px 16px; text-align: right; white-space: nowrap;">
+                                @if (tx.Credit > 0)
+                                {
+                                    <MudText Typo="Typo.body2" Color="Color.Error" Class="font-weight-medium">
+                                        @tx.Credit.ToString("C")
+                                    </MudText>
+                                }
+                                else
+                                {
+                                    <MudText Typo="Typo.body2" Color="Color.Secondary">—</MudText>
+                                }
+                            </td>
+                            <td style="padding: 9px 16px; text-align: right; white-space: nowrap;">
+                                <MudText Typo="Typo.body2"
+                                         Class="font-weight-medium"
+                                         Style="@(tx.RunningBalance < 0 ? "color: var(--mud-palette-error);" : "")">
+                                    @tx.RunningBalance.ToString("C")
+                                </MudText>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+
+            @* Totals Row *@
+            var totalDebits  = _ledger.Transactions.Sum(t => t.Debit);
+            var totalCredits = _ledger.Transactions.Sum(t => t.Credit);
+            <div style="border-top: 2px solid var(--mud-palette-divider); margin-top: 2px; padding: 10px 16px; background: var(--mud-palette-background-grey);">
+                <MudStack Row="true" Justify="Justify.FlexEnd" AlignItems="AlignItems.Center" Spacing="4">
+                    <MudText Typo="Typo.body2" Class="font-weight-bold">Period Totals:</MudText>
+                    <MudText Typo="Typo.body2" Color="Color.Primary" Style="min-width: 100px; text-align: right;">
+                        Dr: @totalDebits.ToString("C")
+                    </MudText>
+                    <MudText Typo="Typo.body2" Color="Color.Error" Style="min-width: 100px; text-align: right;">
+                        Cr: @totalCredits.ToString("C")
+                    </MudText>
+                </MudStack>
+            </div>
+        }
+
+        @* Closing Balance *@
+        <MudPaper Elevation="0" Class="pa-3 rounded mt-2 ll-elevated"
+                  Style="background: var(--mud-palette-background-grey); border-left: 4px solid var(--mud-palette-success);">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudIcon Icon="@Icons.Material.Filled.Stop" Color="Color.Success" Size="Size.Small" />
+                    <MudText Typo="Typo.body2" Class="font-weight-bold">Closing Balance</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        as of @_toDate?.ToString("MMM d, yyyy")
+                    </MudText>
+                </MudStack>
+                <MudText Typo="Typo.body1" Class="font-weight-bold"
+                         Color="@(_ledger.ClosingBalance >= 0 ? Color.Success : Color.Error)">
+                    @_ledger.ClosingBalance.ToString("C")
+                </MudText>
+            </MudStack>
+        </MudPaper>
+
+        <MudDivider Class="mt-5 mb-2" />
+        <MudText Typo="Typo.caption" Color="Color.Secondary" Style="text-align: center; display: block;">
+            Generated on @DateTime.Now.ToString("MMMM d, yyyy 'at' h:mm tt") &mdash; LedgerLite Accounting System
+        </MudText>
+    </MudPaper>
+}
+else if (!_loading && !_accountsLoading)
+{
+    <MudPaper Elevation="0" Class="pa-10 rounded-lg ll-bento-card" Style="text-align: center;">
+        <MudIcon Icon="@Icons.Material.Filled.MenuBook" Color="Color.Default" Style="font-size: 4rem; opacity: 0.25;" Class="mb-3" />
+        <MudText Typo="Typo.h6" Color="Color.Secondary">Select an Account</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1">
+            Choose an account and date range, then click <strong>View Ledger</strong>.
+        </MudText>
+    </MudPaper>
+}
+
+<GuidedTour Steps="_tourSteps" />
+
+@code {
+    private List<TourStepModel> _tourSteps =
+    [
+        new() { Title = "What is the General Ledger?", Description = "The detailed transaction log for any single account. Select an account to see every debit and credit that affected it, with a running balance.", Hint = "This is your go-to tool for investigating: 'Why does this account show this balance?'" },
+        new() { Title = "Select an Account", Description = "Use the dropdown to pick which account's history you want to see. Try 'Checking Account' to see cash flow in and out." },
+        new() { Title = "Date Range", Description = "Filter transactions to a specific period. The opening balance shows the account balance before this period started." },
+        new() { Title = "Running Balance", Description = "Each row shows the balance after that transaction. Follow it down to see how the account changes over time — debits in blue, credits in red." },
+        new() { Title = "Opening & Closing Balance", Description = "The opening balance is the account total before your selected date range. The closing balance is the total after all transactions in the range." }
+    ];
+
+    private bool _accountsLoading = true;
+    private bool _loading = false;
+    private List<AccountDto> _accounts = [];
+    private int? _selectedAccountId = null;
+    private DateTime? _fromDate = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime? _toDate = DateTime.Today;
+    private GeneralLedgerDto? _ledger;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _accountsLoading = true;
+        try
+        {
+            _accounts = await AccountService.GetAllAccountsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to load accounts: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _accountsLoading = false;
+        }
+    }
+
+    private async Task ViewLedgerAsync()
+    {
+        if (_selectedAccountId is null)
+        {
+            Snackbar.Add("Please select an account.", Severity.Warning);
+            return;
+        }
+        if (_fromDate is null || _toDate is null)
+        {
+            Snackbar.Add("Please select a date range.", Severity.Warning);
+            return;
+        }
+
+        _loading = true;
+        _ledger = null;
+        try
+        {
+            _ledger = await ReportService.GetGeneralLedgerAsync(
+                _selectedAccountId.Value,
+                DateTime.SpecifyKind(_fromDate.Value, DateTimeKind.Utc),
+                DateTime.SpecifyKind(_toDate.Value, DateTimeKind.Utc));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to load ledger: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task PrintLedger()
+    {
+        await JS.InvokeVoidAsync("window.print");
+    }
+}

@@ -1,0 +1,285 @@
+@page "/bills"
+@rendermode InteractiveServer
+
+@using Accounting.Application.Interfaces
+@using Accounting.Application.DTOs
+@using Accounting.Domain.Enums
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize]
+
+@inject IBillService BillService
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+
+<PageTitle>Bills - LedgerLite</PageTitle>
+
+<MudStack Spacing="4">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+        <MudStack Spacing="0">
+            <MudText Typo="Typo.h5" Class="fw-bold">Bills</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Manage vendor bills and track payments</MudText>
+        </MudStack>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Add"
+                   Href="/bills/new"
+                   Disabled="_loading">
+            New Bill
+        </MudButton>
+    </MudStack>
+
+    <LearnPanel Title="Learn: What are Bills? (Accounts Payable)" StartExpanded="false">
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.body2">
+                A <strong>bill</strong> is the opposite of an invoice — it's a "you owe them" record. When a vendor
+                or supplier sends you a bill, you record it here to track what you owe.
+            </MudText>
+            <MudText Typo="Typo.subtitle2">What happens behind the scenes when you record a bill:</MudText>
+            <MudPaper Elevation="0" Class="pa-3 rounded-lg ll-elevated" Style="border-left: 4px solid #ff9800;">
+                <MudStack Spacing="1">
+                    <MudText Typo="Typo.body2">
+                        <strong>Expense</strong> (e.g., Rent, Utilities) goes <strong>UP</strong> — you've incurred a cost
+                    </MudText>
+                    <MudText Typo="Typo.body2">
+                        <strong>Accounts Payable</strong> (Liability) goes <strong>UP</strong> — you now owe someone money
+                    </MudText>
+                </MudStack>
+            </MudPaper>
+            <MudText Typo="Typo.subtitle2">When you pay the bill:</MudText>
+            <MudPaper Elevation="0" Class="pa-3 rounded-lg ll-elevated" Style="border-left: 4px solid #2196f3;">
+                <MudStack Spacing="1">
+                    <MudText Typo="Typo.body2">
+                        <strong>Accounts Payable</strong> goes <strong>DOWN</strong> — debt is settled
+                    </MudText>
+                    <MudText Typo="Typo.body2">
+                        <strong>Cash</strong> (Asset) goes <strong>DOWN</strong> — money left your bank
+                    </MudText>
+                </MudStack>
+            </MudPaper>
+            <MudAlert Severity="Severity.Info" Variant="Variant.Text" Dense="true">
+                <strong>Invoices vs Bills:</strong> Invoices = money coming TO you. Bills = money going FROM you. Both automatically generate the correct journal entries!
+            </MudAlert>
+        </MudStack>
+    </LearnPanel>
+
+    <MudPaper Elevation="0" Class="pa-4 rounded-lg ll-bento-card">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-4" Wrap="Wrap.Wrap">
+            <MudTextField @bind-Value="_searchText"
+                          Placeholder="Search by bill number or vendor..."
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Clearable="true"
+                          OnClearButtonClick="@(() => _searchText = string.Empty)"
+                          Class="flex-grow-1"
+                          Style="max-width: 420px;" />
+
+            <MudSelect T="string"
+                       @bind-Value="_statusFilter"
+                       Label="Status"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Style="min-width: 160px;"
+                       AnchorOrigin="Origin.BottomLeft">
+                <MudSelectItem T="string" Value="@("all")">All Statuses</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Draft")">Draft</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Received")">Received</MudSelectItem>
+                <MudSelectItem T="string" Value="@("PartiallyPaid")">Partially Paid</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Paid")">Paid</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Overdue")">Overdue</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Voided")">Voided</MudSelectItem>
+            </MudSelect>
+        </MudStack>
+
+        <MudDataGrid T="BillDto"
+                     Items="FilteredBills"
+                     Loading="_loading"
+                     Hover="true"
+                     Dense="false"
+                     Elevation="0"
+                     SortMode="SortMode.Multiple"
+                     Filterable="false"
+                     QuickFilter="@_quickFilter"
+                     RowClick="@(args => Navigation.NavigateTo($"/bills/{args.Item.Id}"))">
+            <Columns>
+                <PropertyColumn Property="x => x.BillNumber" Title="Bill #" Sortable="true">
+                    <CellTemplate>
+                        <MudText Typo="Typo.body2" Class="fw-semibold" Color="Color.Primary">
+                            @context.Item.BillNumber
+                        </MudText>
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <PropertyColumn Property="x => x.VendorName" Title="Vendor" Sortable="true">
+                    <CellTemplate>
+                        <MudText Typo="Typo.body2">@context.Item.VendorName</MudText>
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <PropertyColumn Property="x => x.BillDate" Title="Bill Date" Sortable="true">
+                    <CellTemplate>
+                        <MudText Typo="Typo.body2">@context.Item.BillDate.ToString("MMM d, yyyy")</MudText>
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <PropertyColumn Property="x => x.DueDate" Title="Due Date" Sortable="true">
+                    <CellTemplate>
+                        <MudText Typo="Typo.body2"
+                                 Color="@(context.Item.Status == BillStatus.Overdue ? Color.Error : Color.Default)">
+                            @context.Item.DueDate.ToString("MMM d, yyyy")
+                        </MudText>
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <PropertyColumn Property="x => x.TotalAmount" Title="Total" Sortable="true">
+                    <CellTemplate>
+                        <MudText Typo="Typo.body2" Class="fw-semibold">
+                            @context.Item.TotalAmount.ToString("C")
+                        </MudText>
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <PropertyColumn Property="x => x.BalanceDue" Title="Balance Due" Sortable="true">
+                    <CellTemplate>
+                        @if (context.Item.BalanceDue > 0)
+                        {
+                            <MudText Typo="Typo.body2" Class="fw-semibold" Color="Color.Error">
+                                @context.Item.BalanceDue.ToString("C")
+                            </MudText>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Success">$0.00</MudText>
+                        }
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <PropertyColumn Property="x => x.Status" Title="Status" Sortable="true">
+                    <CellTemplate>
+                        <MudChip T="string"
+                                 Color="@GetStatusColor(context.Item.Status)"
+                                 Variant="Variant.Filled"
+                                 Size="Size.Small">
+                            @GetStatusLabel(context.Item.Status)
+                        </MudChip>
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <TemplateColumn Title="" Sortable="false" HeaderStyle="width: 60px">
+                    <CellTemplate>
+                        <MudIconButton Icon="@Icons.Material.Filled.ChevronRight"
+                                       Size="Size.Small"
+                                       Color="Color.Default"
+                                       OnClick="@(() => Navigation.NavigateTo($"/bills/{context.Item.Id}"))" />
+                    </CellTemplate>
+                </TemplateColumn>
+            </Columns>
+
+            <NoRecordsContent>
+                <MudStack AlignItems="AlignItems.Center" Spacing="2" Class="py-8">
+                    <MudIcon Icon="@Icons.Material.Filled.Description" Color="Color.Secondary" Style="font-size: 3rem;" />
+                    <MudText Typo="Typo.h6" Color="Color.Secondary">No bills found</MudText>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">
+                        @if (!string.IsNullOrWhiteSpace(_searchText) || _statusFilter != "all")
+                        {
+                            @("Try adjusting your search or filter.")
+                        }
+                        else
+                        {
+                            @("Get started by entering your first vendor bill.")
+                        }
+                    </MudText>
+                    @if (_statusFilter == "all" && string.IsNullOrWhiteSpace(_searchText))
+                    {
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Add"
+                                   Href="/bills/new"
+                                   Size="Size.Small">
+                            New Bill
+                        </MudButton>
+                    }
+                </MudStack>
+            </NoRecordsContent>
+
+            <LoadingContent>
+                <MudStack AlignItems="AlignItems.Center" Class="py-8">
+                    <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+                </MudStack>
+            </LoadingContent>
+
+            <PagerContent>
+                <MudDataGridPager T="BillDto" />
+            </PagerContent>
+        </MudDataGrid>
+    </MudPaper>
+</MudStack>
+
+<GuidedTour Steps="_tourSteps" />
+
+@code {
+    private List<TourStepModel> _tourSteps =
+    [
+        new() { Title = "Your Bills", Description = "Bills are what vendors and suppliers charge YOU. Think of them as incoming invoices — they track what you owe to others.", Hint = "When you record a bill, the system creates a journal entry: Debit the Expense account, Credit Accounts Payable." },
+        new() { Title = "Bill Statuses", Description = "Draft = entered but not confirmed. Received = confirmed but unpaid. Partially Paid = some payment made. Paid = fully settled. Overdue = past due date." },
+        new() { Title = "Balance Due", Description = "Shows how much you still owe this vendor. Pay attention to due dates to avoid late fees!" },
+        new() { Title = "Create New Bill", Description = "Click 'New Bill' when you receive a bill from a vendor. Enter the details and the system handles the accounting." }
+    ];
+
+    private List<BillDto> _bills = [];
+    private bool _loading = true;
+    private string _searchText = string.Empty;
+    private string _statusFilter = "all";
+
+    private IEnumerable<BillDto> FilteredBills => _bills.Where(b =>
+        _statusFilter == "all" || b.Status.ToString() == _statusFilter);
+
+    private Func<BillDto, bool> _quickFilter => b =>
+    {
+        if (string.IsNullOrWhiteSpace(_searchText)) return true;
+        var term = _searchText.Trim();
+        return b.BillNumber.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || b.VendorName.Contains(term, StringComparison.OrdinalIgnoreCase);
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadBills();
+    }
+
+    private async Task LoadBills()
+    {
+        _loading = true;
+        try
+        {
+            _bills = await BillService.GetAllBillsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to load bills: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static Color GetStatusColor(BillStatus status) => status switch
+    {
+        BillStatus.Draft         => Color.Default,
+        BillStatus.Received      => Color.Info,
+        BillStatus.PartiallyPaid => Color.Warning,
+        BillStatus.Paid          => Color.Success,
+        BillStatus.Overdue       => Color.Error,
+        BillStatus.Voided        => Color.Dark,
+        _                        => Color.Default
+    };
+
+    private static string GetStatusLabel(BillStatus status) => status switch
+    {
+        BillStatus.PartiallyPaid => "Partially Paid",
+        _ => status.ToString()
+    };
+}

@@ -1,0 +1,140 @@
+@page "/complete-registration"
+@layout AuthLayout
+
+@using Accounting.Domain.Enums
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>Complete Registration - LedgerLite</PageTitle>
+
+<MudCard Elevation="0" Class="ll-auth-card">
+    <MudCardContent Class="pa-8">
+        <MudText Typo="Typo.h5" Align="Align.Center" GutterBottom="true" Class="ll-section-title">
+            Almost There!
+        </MudText>
+        <MudText Typo="Typo.body2" Align="Align.Center" Color="Color.Secondary" Class="mb-6">
+            Just a few more details to set up your account
+        </MudText>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">@_error</MudAlert>
+        }
+
+        <MudForm @ref="_form" @bind-IsValid="_isValid">
+            <MudTextField @bind-Value="_fullName"
+                          Label="Full Name"
+                          Variant="Variant.Outlined"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Person"
+                          Required RequiredError="Name is required."
+                          Class="mb-4"
+                          Immediate="true" />
+
+            <MudTextField Value="@_email"
+                          Label="Email"
+                          Variant="Variant.Outlined"
+                          InputType="InputType.Email"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Email"
+                          ReadOnly="true"
+                          Class="mb-4" />
+
+            <MudDivider Class="my-4" />
+
+            <MudTextField @bind-Value="_companyName"
+                          Label="Company / Business Name"
+                          Variant="Variant.Outlined"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Business"
+                          Required RequiredError="Company name is required."
+                          HelperText="Your personal name works fine for individual use."
+                          Class="mb-4"
+                          Immediate="true" />
+
+            <MudSelect @bind-Value="_tenantType"
+                       Label="Account Type"
+                       Variant="Variant.Outlined"
+                       Adornment="Adornment.Start"
+                       AdornmentIcon="@Icons.Material.Filled.Category"
+                       Class="mb-6">
+                <MudSelectItem Value="TenantType.Company">
+                    <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                        <MudIcon Icon="@Icons.Material.Filled.Business" Size="Size.Small" />
+                        <span>Company / Business</span>
+                    </MudStack>
+                </MudSelectItem>
+                <MudSelectItem Value="TenantType.Individual">
+                    <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                        <MudIcon Icon="@Icons.Material.Filled.Person" Size="Size.Small" />
+                        <span>Individual / Personal</span>
+                    </MudStack>
+                </MudSelectItem>
+            </MudSelect>
+
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       FullWidth="true"
+                       Size="Size.Large"
+                       Disabled="@(!_isValid || _submitting)"
+                       OnClick="HandleComplete"
+                       Style="border-radius: 8px; text-transform: none; font-weight: 600;">
+                @if (_submitting)
+                {
+                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Inherit" Class="mr-2" />
+                    <span>Setting up...</span>
+                }
+                else
+                {
+                    <span>Complete Setup</span>
+                }
+            </MudButton>
+        </MudForm>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    private MudForm _form = default!;
+    private bool _isValid;
+    private bool _submitting;
+
+    private string _fullName = "";
+    private string _email = "";
+    private string _companyName = "";
+    private TenantType _tenantType = TenantType.Company;
+    private string _provider = "";
+    private string _providerKey = "";
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        var uri = new Uri(Navigation.Uri);
+        var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+        _email = query["email"] ?? "";
+        _fullName = query["name"] ?? "";
+        _error = query["error"]?.Replace("+", " ");
+        _provider = query["provider"] ?? "";
+        _providerKey = query["providerKey"] ?? "";
+    }
+
+    private async Task HandleComplete()
+    {
+        await _form.Validate();
+        if (!_isValid) return;
+
+        _submitting = true;
+        StateHasChanged();
+
+        var data = new Dictionary<string, string>
+        {
+            ["fullName"] = _fullName,
+            ["email"] = _email,
+            ["companyName"] = _companyName,
+            ["tenantType"] = _tenantType.ToString(),
+            ["provider"] = _provider,
+            ["providerKey"] = _providerKey
+        };
+
+        await JS.InvokeVoidAsync("authInterop.submitForm", "/auth/complete-external-registration", data);
+    }
+}

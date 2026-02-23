@@ -1,0 +1,323 @@
+@using Accounting.Application.DTOs
+@using Accounting.Domain.Enums
+
+<MudDialog Class="ll-bento-card">
+    <TitleContent>
+        <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+            <MudIcon Icon="@(IsEditMode ? Icons.Material.Filled.EditNote : Icons.Material.Filled.AddCircleOutline)"
+                     Color="@(IsEditMode ? Color.Warning : Color.Primary)" />
+            <MudText Typo="Typo.h6">
+                @(IsEditMode ? "Edit Account" : "New Account")
+            </MudText>
+        </MudStack>
+    </TitleContent>
+
+    <DialogContent>
+        <MudForm @ref="_form" @bind-IsValid="_isValid">
+            <MudGrid Spacing="3">
+
+                @* Account Type *@
+                <MudItem xs="12" sm="7">
+                    <MudSelect T="AccountType"
+                               Value="_model.AccountType"
+                               ValueChanged="OnAccountTypeChanged"
+                               Label="Account Type"
+                               Variant="Variant.Outlined"
+                               Disabled="IsEditMode"
+                               Required
+                               RequiredError="Account type is required."
+                               AdornmentIcon="Icons.Material.Filled.Category"
+                               Adornment="Adornment.Start">
+                        @foreach (var type in Enum.GetValues<AccountType>())
+                        {
+                            <MudSelectItem Value="type">
+                                <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                                    <MudIcon Icon="@GetTypeIcon(type)" Color="@GetTypeColor(type)" Size="Size.Small" />
+                                    <MudText>@type.ToString()</MudText>
+                                    <MudText Typo="Typo.caption" Style="opacity:0.6">— @GetTypeHint(type)</MudText>
+                                </MudStack>
+                            </MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+
+                @* Account Number *@
+                <MudItem xs="12" sm="5">
+                    <MudTextField @bind-Value="_model.AccountNumber"
+                                  Label="Account Number"
+                                  Variant="Variant.Outlined"
+                                  Adornment="Adornment.Start"
+                                  AdornmentIcon="Icons.Material.Filled.Tag"
+                                  Disabled="IsEditMode"
+                                  Required
+                                  RequiredError="Account number is required."
+                                  MaxLength="20"
+                                  HelperText="@GetAccountNumberHelperText()"
+                                  Immediate="true" />
+                </MudItem>
+
+                @* Account Name *@
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_model.Name"
+                                  Label="Account Name"
+                                  Variant="Variant.Outlined"
+                                  Adornment="Adornment.Start"
+                                  AdornmentIcon="Icons.Material.Filled.DriveFileRenameOutline"
+                                  Required
+                                  RequiredError="Account name is required."
+                                  MaxLength="150"
+                                  HelperText="e.g. Cash and Cash Equivalents, Accounts Receivable"
+                                  Immediate="true" />
+                </MudItem>
+
+                @* Description *@
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_model.Description"
+                                  Label="Description"
+                                  Variant="Variant.Outlined"
+                                  Lines="2"
+                                  MaxLength="500"
+                                  HelperText="Optional — brief explanation of what this account tracks."
+                                  Immediate="true" />
+                </MudItem>
+
+                @* Parent Account *@
+                <MudItem xs="12" sm="7">
+                    <MudSelect @bind-Value="_model.ParentAccountId"
+                               Label="Parent Account (optional)"
+                               Variant="Variant.Outlined"
+                               Clearable
+                               HelperText="@(FilteredParentAccounts.Any() ? "Sub-accounts must share the same type as their parent." : "No other accounts of this type to nest under.")"
+                               AdornmentIcon="Icons.Material.Filled.AccountTree"
+                               Adornment="Adornment.Start">
+                        <MudSelectItem Value="@((int?)null)">— None —</MudSelectItem>
+                        @foreach (var account in FilteredParentAccounts)
+                        {
+                            <MudSelectItem Value="@((int?)account.Id)">
+                                @account.AccountNumber — @account.Name
+                            </MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+
+                @* Opening Balance *@
+                <MudItem xs="12" sm="5">
+                    <MudNumericField @bind-Value="_model.OpeningBalance"
+                                     Label="Opening Balance"
+                                     Variant="Variant.Outlined"
+                                     Format="F2"
+                                     Adornment="Adornment.Start"
+                                     AdornmentText="$"
+                                     Disabled="IsEditMode"
+                                     HelperText="@(IsEditMode ? "Use a journal entry to adjust." : "Starting balance for this account.")"
+                                     Min="0m" />
+                </MudItem>
+
+                @* Active toggle (edit only) *@
+                @if (IsEditMode)
+                {
+                    <MudItem xs="12">
+                        <MudDivider Class="mb-2" />
+                        <MudSwitch @bind-Value="_isActive"
+                                   Color="Color.Success"
+                                   Label="@(_isActive ? "Account is Active" : "Account is Inactive")"
+                                   ThumbIcon="@(_isActive ? Icons.Material.Filled.Check : Icons.Material.Filled.Close)"
+                                   ThumbIconColor="Color.Surface" />
+                    </MudItem>
+                }
+
+                @* Type info banner *@
+                <MudItem xs="12">
+                    <MudAlert Severity="@GetTypeSeverity(_model.AccountType)"
+                              Dense
+                              Icon="@GetTypeIcon(_model.AccountType)">
+                        <MudText Typo="Typo.body2">
+                            <strong>@_model.AccountType:</strong> @GetTypeDescription(_model.AccountType)
+                        </MudText>
+                    </MudAlert>
+                </MudItem>
+
+            </MudGrid>
+        </MudForm>
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text" Color="Color.Default">Cancel</MudButton>
+        <MudButton OnClick="Submit"
+                   Variant="Variant.Filled"
+                   Color="@(IsEditMode ? Color.Warning : Color.Primary)"
+                   Disabled="!_isValid || _submitting"
+                   StartIcon="@(IsEditMode ? Icons.Material.Filled.Save : Icons.Material.Filled.AddCircle)">
+            @if (_submitting)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate Color="Color.Inherit" Class="mr-2" />
+                <span>Saving…</span>
+            }
+            else
+            {
+                <span>@(IsEditMode ? "Save Changes" : "Create Account")</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>Null → create mode. Non-null → edit mode, pre-fills the form.</summary>
+    [Parameter] public AccountDto? ExistingAccount { get; set; }
+
+    [Parameter] public List<AccountDto> ParentAccounts { get; set; } = [];
+
+    private MudForm _form = default!;
+    private bool _isValid;
+    private bool _submitting;
+    private bool _isActive = true;
+
+    private bool IsEditMode => ExistingAccount is not null;
+    private int? EditAccountId => ExistingAccount?.Id;
+
+    private CreateAccountDto _createModel = new();
+    private UpdateAccountDto _editModel = new();
+
+    private FormModel _model = new();
+
+    private IEnumerable<AccountDto> FilteredParentAccounts =>
+        ParentAccounts.Where(a => a.Id != EditAccountId && a.AccountType == _model.AccountType);
+
+    protected override void OnParametersSet()
+    {
+        if (ExistingAccount is not null)
+        {
+            _model.AccountNumber   = ExistingAccount.AccountNumber;
+            _model.Name            = ExistingAccount.Name;
+            _model.Description     = ExistingAccount.Description;
+            _model.AccountType     = ExistingAccount.AccountType;
+            _model.ParentAccountId = ExistingAccount.ParentAccountId;
+            _model.OpeningBalance  = ExistingAccount.OpeningBalance;
+            _isActive              = ExistingAccount.IsActive;
+        }
+    }
+
+    private async Task Submit()
+    {
+        await _form.Validate();
+        if (!_isValid) return;
+
+        _submitting = true;
+
+        if (IsEditMode)
+        {
+            var dto = new UpdateAccountDto
+            {
+                Id          = ExistingAccount!.Id,
+                Name        = _model.Name,
+                Description = _model.Description,
+                IsActive    = _isActive
+            };
+            MudDialog.Close(DialogResult.Ok(dto));
+        }
+        else
+        {
+            var dto = new CreateAccountDto
+            {
+                AccountNumber  = _model.AccountNumber,
+                Name           = _model.Name,
+                Description    = _model.Description,
+                AccountType    = _model.AccountType,
+                ParentAccountId = _model.ParentAccountId,
+                OpeningBalance = _model.OpeningBalance
+            };
+            MudDialog.Close(DialogResult.Ok(dto));
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private void OnAccountTypeChanged(AccountType newType)
+    {
+        _model.AccountType = newType;
+        if (_model.ParentAccountId.HasValue
+            && !FilteredParentAccounts.Any(a => a.Id == _model.ParentAccountId))
+        {
+            _model.ParentAccountId = null;
+        }
+    }
+
+    private string GetAccountNumberHelperText()
+    {
+        if (IsEditMode) return "Account number cannot be changed.";
+        return _model.AccountType switch
+        {
+            AccountType.Asset     => "Suggested range: 1000–1999",
+            AccountType.Liability => "Suggested range: 2000–2999",
+            AccountType.Equity    => "Suggested range: 3000–3999",
+            AccountType.Revenue   => "Suggested range: 4000–4999",
+            AccountType.Expense   => "Suggested range: 5000–7999",
+            _                     => "e.g. 1000, 2100, 5010"
+        };
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+
+    private static string GetTypeIcon(AccountType type) => type switch
+    {
+        AccountType.Asset     => Icons.Material.Filled.AccountBalance,
+        AccountType.Liability => Icons.Material.Filled.CreditCard,
+        AccountType.Equity    => Icons.Material.Filled.Equalizer,
+        AccountType.Revenue   => Icons.Material.Filled.TrendingUp,
+        AccountType.Expense   => Icons.Material.Filled.ShoppingCart,
+        _                     => Icons.Material.Filled.Circle
+    };
+
+    private static Color GetTypeColor(AccountType type) => type switch
+    {
+        AccountType.Asset     => Color.Success,
+        AccountType.Liability => Color.Error,
+        AccountType.Equity    => Color.Info,
+        AccountType.Revenue   => Color.Tertiary,
+        AccountType.Expense   => Color.Warning,
+        _                     => Color.Default
+    };
+
+    private static Severity GetTypeSeverity(AccountType type) => type switch
+    {
+        AccountType.Asset     => Severity.Success,
+        AccountType.Liability => Severity.Error,
+        AccountType.Equity    => Severity.Info,
+        AccountType.Revenue   => Severity.Normal,
+        AccountType.Expense   => Severity.Warning,
+        _                     => Severity.Normal
+    };
+
+    private static string GetTypeHint(AccountType type) => type switch
+    {
+        AccountType.Asset     => "What you own",
+        AccountType.Liability => "What you owe",
+        AccountType.Equity    => "Owner's stake",
+        AccountType.Revenue   => "Money earned",
+        AccountType.Expense   => "Money spent",
+        _                     => ""
+    };
+
+    private static string GetTypeDescription(AccountType type) => type switch
+    {
+        AccountType.Asset     => "Resources owned or controlled by the business (cash, equipment, receivables). Assets increase with debits.",
+        AccountType.Liability => "Obligations owed to others (loans, payables, deferred revenue). Liabilities increase with credits.",
+        AccountType.Equity    => "The owners' residual interest after liabilities (capital, retained earnings). Equity increases with credits.",
+        AccountType.Revenue   => "Income earned from business operations (sales, service fees). Revenue increases with credits.",
+        AccountType.Expense   => "Costs incurred to generate revenue (rent, salaries, utilities). Expenses increase with debits.",
+        _                     => ""
+    };
+
+    // Internal flat form model so both create & edit share the same bindings
+    private class FormModel
+    {
+        public string AccountNumber   { get; set; } = string.Empty;
+        public string Name            { get; set; } = string.Empty;
+        public string? Description    { get; set; }
+        public AccountType AccountType { get; set; } = AccountType.Asset;
+        public int? ParentAccountId   { get; set; }
+        public decimal OpeningBalance { get; set; }
+    }
+}

@@ -1,0 +1,285 @@
+@page "/invoices"
+@rendermode InteractiveServer
+
+@using Accounting.Application.Interfaces
+@using Accounting.Application.DTOs
+@using Accounting.Domain.Enums
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize]
+
+@inject IInvoiceService InvoiceService
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+
+<PageTitle>Invoices - LedgerLite</PageTitle>
+
+<MudStack Spacing="4">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+        <MudStack Spacing="0">
+            <MudText Typo="Typo.h5" Class="fw-bold">Invoices</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Manage customer invoices and track payments</MudText>
+        </MudStack>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Add"
+                   Href="/invoices/new"
+                   Disabled="_loading">
+            New Invoice
+        </MudButton>
+    </MudStack>
+
+    <LearnPanel Title="Learn: What are Invoices? (Accounts Receivable)" StartExpanded="false">
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.body2">
+                An <strong>invoice</strong> is a formal "you owe me" document that you send to a customer after
+                providing goods or services. Think of it like a bill you send to someone else.
+            </MudText>
+            <MudText Typo="Typo.subtitle2">What happens behind the scenes when you create an invoice:</MudText>
+            <MudPaper Elevation="0" Class="pa-3 rounded-lg ll-elevated" Style="border-left: 4px solid #4caf50;">
+                <MudStack Spacing="1">
+                    <MudText Typo="Typo.body2">
+                        <strong>Accounts Receivable</strong> (Asset) goes <strong>UP</strong> — someone now owes you money
+                    </MudText>
+                    <MudText Typo="Typo.body2">
+                        <strong>Revenue</strong> (Income) goes <strong>UP</strong> — you've earned income
+                    </MudText>
+                </MudStack>
+            </MudPaper>
+            <MudText Typo="Typo.subtitle2">When the customer pays:</MudText>
+            <MudPaper Elevation="0" Class="pa-3 rounded-lg ll-elevated" Style="border-left: 4px solid #2196f3;">
+                <MudStack Spacing="1">
+                    <MudText Typo="Typo.body2">
+                        <strong>Cash</strong> (Asset) goes <strong>UP</strong> — money is in your bank
+                    </MudText>
+                    <MudText Typo="Typo.body2">
+                        <strong>Accounts Receivable</strong> goes <strong>DOWN</strong> — they no longer owe you
+                    </MudText>
+                </MudStack>
+            </MudPaper>
+            <MudAlert Severity="Severity.Info" Variant="Variant.Text" Dense="true">
+                <strong>Tip:</strong> The system automatically creates the correct journal entries for you when you create or pay an invoice. No manual bookkeeping needed!
+            </MudAlert>
+        </MudStack>
+    </LearnPanel>
+
+    <MudPaper Elevation="0" Class="pa-4 rounded-lg ll-bento-card">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-4" Wrap="Wrap.Wrap">
+            <MudTextField @bind-Value="_searchText"
+                          Placeholder="Search by invoice number or customer..."
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Clearable="true"
+                          OnClearButtonClick="@(() => _searchText = string.Empty)"
+                          Class="flex-grow-1"
+                          Style="max-width: 420px;" />
+
+            <MudSelect T="string"
+                       @bind-Value="_statusFilter"
+                       Label="Status"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Style="min-width: 160px;"
+                       AnchorOrigin="Origin.BottomLeft">
+                <MudSelectItem T="string" Value="@("all")">All Statuses</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Draft")">Draft</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Sent")">Sent</MudSelectItem>
+                <MudSelectItem T="string" Value="@("PartiallyPaid")">Partially Paid</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Paid")">Paid</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Overdue")">Overdue</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Voided")">Voided</MudSelectItem>
+            </MudSelect>
+        </MudStack>
+
+        <MudDataGrid T="InvoiceDto"
+                     Items="FilteredInvoices"
+                     Loading="_loading"
+                     Hover="true"
+                     Dense="false"
+                     Elevation="0"
+                     SortMode="SortMode.Multiple"
+                     Filterable="false"
+                     QuickFilter="@_quickFilter"
+                     RowClick="@(args => Navigation.NavigateTo($"/invoices/{args.Item.Id}"))">
+            <Columns>
+                <PropertyColumn Property="x => x.InvoiceNumber" Title="Invoice #" Sortable="true">
+                    <CellTemplate>
+                        <MudText Typo="Typo.body2" Class="fw-semibold" Color="Color.Primary">
+                            @context.Item.InvoiceNumber
+                        </MudText>
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <PropertyColumn Property="x => x.CustomerName" Title="Customer" Sortable="true">
+                    <CellTemplate>
+                        <MudText Typo="Typo.body2">@context.Item.CustomerName</MudText>
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <PropertyColumn Property="x => x.IssueDate" Title="Issue Date" Sortable="true">
+                    <CellTemplate>
+                        <MudText Typo="Typo.body2">@context.Item.IssueDate.ToString("MMM d, yyyy")</MudText>
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <PropertyColumn Property="x => x.DueDate" Title="Due Date" Sortable="true">
+                    <CellTemplate>
+                        <MudText Typo="Typo.body2"
+                                 Color="@(context.Item.Status == InvoiceStatus.Overdue ? Color.Error : Color.Default)">
+                            @context.Item.DueDate.ToString("MMM d, yyyy")
+                        </MudText>
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <PropertyColumn Property="x => x.TotalAmount" Title="Total" Sortable="true">
+                    <CellTemplate>
+                        <MudText Typo="Typo.body2" Class="fw-semibold">
+                            @context.Item.TotalAmount.ToString("C")
+                        </MudText>
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <PropertyColumn Property="x => x.BalanceDue" Title="Balance Due" Sortable="true">
+                    <CellTemplate>
+                        @if (context.Item.BalanceDue > 0)
+                        {
+                            <MudText Typo="Typo.body2" Class="fw-semibold" Color="Color.Error">
+                                @context.Item.BalanceDue.ToString("C")
+                            </MudText>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Success">$0.00</MudText>
+                        }
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <PropertyColumn Property="x => x.Status" Title="Status" Sortable="true">
+                    <CellTemplate>
+                        <MudChip T="string"
+                                 Color="@GetStatusColor(context.Item.Status)"
+                                 Variant="Variant.Filled"
+                                 Size="Size.Small">
+                            @GetStatusLabel(context.Item.Status)
+                        </MudChip>
+                    </CellTemplate>
+                </PropertyColumn>
+
+                <TemplateColumn Title="" Sortable="false" HeaderStyle="width: 60px">
+                    <CellTemplate>
+                        <MudIconButton Icon="@Icons.Material.Filled.ChevronRight"
+                                       Size="Size.Small"
+                                       Color="Color.Default"
+                                       OnClick="@(() => Navigation.NavigateTo($"/invoices/{context.Item.Id}"))" />
+                    </CellTemplate>
+                </TemplateColumn>
+            </Columns>
+
+            <NoRecordsContent>
+                <MudStack AlignItems="AlignItems.Center" Spacing="2" Class="py-8">
+                    <MudIcon Icon="@Icons.Material.Filled.Receipt" Color="Color.Secondary" Style="font-size: 3rem;" />
+                    <MudText Typo="Typo.h6" Color="Color.Secondary">No invoices found</MudText>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">
+                        @if (!string.IsNullOrWhiteSpace(_searchText) || _statusFilter != "all")
+                        {
+                            @("Try adjusting your search or filter.")
+                        }
+                        else
+                        {
+                            @("Get started by creating your first invoice.")
+                        }
+                    </MudText>
+                    @if (_statusFilter == "all" && string.IsNullOrWhiteSpace(_searchText))
+                    {
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Add"
+                                   Href="/invoices/new"
+                                   Size="Size.Small">
+                            New Invoice
+                        </MudButton>
+                    }
+                </MudStack>
+            </NoRecordsContent>
+
+            <LoadingContent>
+                <MudStack AlignItems="AlignItems.Center" Class="py-8">
+                    <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+                </MudStack>
+            </LoadingContent>
+
+            <PagerContent>
+                <MudDataGridPager T="InvoiceDto" />
+            </PagerContent>
+        </MudDataGrid>
+    </MudPaper>
+</MudStack>
+
+<GuidedTour Steps="_tourSteps" />
+
+@code {
+    private List<TourStepModel> _tourSteps =
+    [
+        new() { Title = "Your Invoices", Description = "Invoices are bills you send to customers. Each one tracks how much they owe you, when it's due, and whether they've paid.", Hint = "When you create an invoice, the system automatically records a journal entry: Debit Accounts Receivable, Credit Revenue." },
+        new() { Title = "Invoice Statuses", Description = "Draft = not yet sent. Sent = waiting for payment. Partially Paid = some payment received. Paid = fully settled. Overdue = past due date. Voided = cancelled." },
+        new() { Title = "Balance Due", Description = "This column shows how much the customer still owes. When it reaches $0, the invoice is marked as Paid." },
+        new() { Title = "Create New Invoice", Description = "Click 'New Invoice' to bill a customer. Add line items with descriptions, quantities, and prices. The system calculates totals and creates the accounting entries for you." }
+    ];
+
+    private List<InvoiceDto> _invoices = [];
+    private bool _loading = true;
+    private string _searchText = string.Empty;
+    private string _statusFilter = "all";
+
+    private IEnumerable<InvoiceDto> FilteredInvoices => _invoices.Where(i =>
+        _statusFilter == "all" || i.Status.ToString() == _statusFilter);
+
+    private Func<InvoiceDto, bool> _quickFilter => i =>
+    {
+        if (string.IsNullOrWhiteSpace(_searchText)) return true;
+        var term = _searchText.Trim();
+        return i.InvoiceNumber.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || i.CustomerName.Contains(term, StringComparison.OrdinalIgnoreCase);
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadInvoices();
+    }
+
+    private async Task LoadInvoices()
+    {
+        _loading = true;
+        try
+        {
+            _invoices = await InvoiceService.GetAllInvoicesAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to load invoices: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static Color GetStatusColor(InvoiceStatus status) => status switch
+    {
+        InvoiceStatus.Draft         => Color.Default,
+        InvoiceStatus.Sent          => Color.Info,
+        InvoiceStatus.PartiallyPaid => Color.Warning,
+        InvoiceStatus.Paid          => Color.Success,
+        InvoiceStatus.Overdue       => Color.Error,
+        InvoiceStatus.Voided        => Color.Dark,
+        _                           => Color.Default
+    };
+
+    private static string GetStatusLabel(InvoiceStatus status) => status switch
+    {
+        InvoiceStatus.PartiallyPaid => "Partially Paid",
+        _ => status.ToString()
+    };
+}

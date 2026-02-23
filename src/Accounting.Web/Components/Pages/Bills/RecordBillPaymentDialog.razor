@@ -1,0 +1,101 @@
+@using Accounting.Domain.Enums
+@inject ISnackbar Snackbar
+
+<MudDialog Class="ll-bento-card">
+    <TitleContent>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            <MudIcon Icon="@Icons.Material.Filled.Payment" Color="Color.Success" />
+            <MudText Typo="Typo.h6">Record Payment</MudText>
+        </MudStack>
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="3">
+            <MudNumericField T="decimal"
+                             @bind-Value="_amount"
+                             Label="Payment Amount"
+                             Adornment="Adornment.Start"
+                             AdornmentText="$"
+                             Min="0.01m"
+                             Max="@MaxAmount"
+                             Format="F2"
+                             Variant="Variant.Outlined"
+                             Required="true"
+                             HelperText="@($"Maximum: {MaxAmount.ToString("C")}")" />
+
+            <MudSelect T="PaymentMethod"
+                       @bind-Value="_method"
+                       Label="Payment Method"
+                       Variant="Variant.Outlined"
+                       AnchorOrigin="Origin.BottomLeft">
+                <MudSelectItem T="PaymentMethod" Value="PaymentMethod.BankTransfer">Bank Transfer</MudSelectItem>
+                <MudSelectItem T="PaymentMethod" Value="PaymentMethod.Cash">Cash</MudSelectItem>
+                <MudSelectItem T="PaymentMethod" Value="PaymentMethod.CreditCard">Credit Card</MudSelectItem>
+                <MudSelectItem T="PaymentMethod" Value="PaymentMethod.Check">Check</MudSelectItem>
+                <MudSelectItem T="PaymentMethod" Value="PaymentMethod.Other">Other</MudSelectItem>
+            </MudSelect>
+
+            <MudDatePicker @bind-Date="_paymentDate"
+                           Label="Payment Date"
+                           DateFormat="MM/dd/yyyy"
+                           Variant="Variant.Outlined"
+                           Required="true" />
+
+            <MudTextField T="string"
+                          @bind-Value="_reference"
+                          Label="Reference / Check Number"
+                          Placeholder="Optional reference"
+                          Variant="Variant.Outlined" />
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text">Cancel</MudButton>
+        <MudButton Color="Color.Success"
+                   Variant="Variant.Filled"
+                   OnClick="Submit"
+                   Disabled="@(!IsValid)">
+            Record Payment
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public decimal MaxAmount { get; set; }
+
+    private decimal _amount;
+    private PaymentMethod _method = PaymentMethod.BankTransfer;
+    private DateTime? _paymentDate = DateTime.Today;
+    private string? _reference;
+
+    private bool IsValid => _amount > 0 && _amount <= MaxAmount && _paymentDate.HasValue;
+
+    protected override void OnParametersSet()
+    {
+        _amount = MaxAmount;
+    }
+
+    private void Submit()
+    {
+        if (!IsValid) return;
+
+        var result = new PaymentFormModel
+        {
+            Amount = _amount,
+            Method = _method,
+            PaymentDate = _paymentDate!.Value,
+            Reference = _reference
+        };
+
+        MudDialog.Close(DialogResult.Ok(result));
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public class PaymentFormModel
+    {
+        public decimal Amount { get; set; }
+        public PaymentMethod Method { get; set; }
+        public DateTime PaymentDate { get; set; }
+        public string? Reference { get; set; }
+    }
+}

@@ -1,0 +1,75 @@
+@inherits LayoutComponentBase
+@using Accounting.Infrastructure.Services
+@using Microsoft.AspNetCore.Components.Authorization
+@using Accounting.Infrastructure.Identity
+@using Microsoft.AspNetCore.Identity
+@using Accounting.Web.Theme
+@inject ITenantService TenantService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject UserManager<ApplicationUser> UserManager
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<MudThemeProvider @bind-IsDarkMode="@_isDarkMode" Theme="@AppTheme.Current" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout Class="ll-shell">
+    <MudAppBar Elevation="0" Class="ll-appbar">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="@ToggleDrawer" />
+        <MudText Typo="Typo.h5" Class="ml-3 ll-brand-title">LedgerLite</MudText>
+        <MudSpacer />
+        <AuthorizeView>
+            <Authorized>
+                <MudMenu Icon="@Icons.Material.Filled.AccountCircle" Color="Color.Inherit" AnchorOrigin="Origin.BottomRight">
+                    <ChildContent>
+                        <MudMenuItem Icon="@Icons.Material.Filled.Person" Disabled="true">
+                            @context.User.Identity?.Name
+                        </MudMenuItem>
+                        <MudDivider />
+                        <MudMenuItem Icon="@Icons.Material.Filled.Logout" OnClick="HandleLogout">
+                            Log Out
+                        </MudMenuItem>
+                    </ChildContent>
+                </MudMenu>
+            </Authorized>
+        </AuthorizeView>
+        <MudIconButton Icon="@((_isDarkMode) ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)" Color="Color.Inherit" OnClick="@ToggleDarkMode" />
+    </MudAppBar>
+    <MudDrawer @bind-Open="_drawerOpen" ClipMode="DrawerClipMode.Always" Elevation="0" Width="300px" Class="ll-elevated">
+        <NavMenu />
+    </MudDrawer>
+    <MudMainContent Class="pt-16 px-4">
+        <MudContainer MaxWidth="MaxWidth.False" Class="py-4 ll-main-content">
+            @Body
+        </MudContainer>
+    </MudMainContent>
+</MudLayout>
+
+@code {
+    private bool _drawerOpen = true;
+    private bool _isDarkMode = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var principal = authState.User;
+
+        if (principal.Identity?.IsAuthenticated == true && TenantService.GetCurrentTenantId() == Guid.Empty)
+        {
+            var appUser = await UserManager.FindByNameAsync(principal.Identity.Name!);
+            if (appUser is not null)
+                TenantService.SetCurrentTenantId(appUser.TenantId);
+        }
+    }
+
+    private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
+    private void ToggleDarkMode() => _isDarkMode = !_isDarkMode;
+
+    private async Task HandleLogout()
+    {
+        await JS.InvokeVoidAsync("authInterop.submitForm", "/auth/logout",
+            new Dictionary<string, string>());
+    }
+}

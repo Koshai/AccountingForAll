@@ -1,0 +1,161 @@
+@page "/login"
+@layout AuthLayout
+
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject IConfiguration Configuration
+
+<PageTitle>Log In - LedgerLite</PageTitle>
+
+<MudCard Elevation="0" Class="ll-auth-card">
+    <MudCardContent Class="pa-8">
+        <MudText Typo="Typo.h5" Align="Align.Center" GutterBottom="true" Class="ll-section-title">
+            Welcome Back
+        </MudText>
+        <MudText Typo="Typo.body2" Align="Align.Center" Color="Color.Secondary" Class="mb-6">
+            Sign in to your account
+        </MudText>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">@_error</MudAlert>
+        }
+
+        <MudForm @ref="_form" @bind-IsValid="_isValid">
+            <MudTextField @bind-Value="_email"
+                          Label="Email"
+                          Variant="Variant.Outlined"
+                          InputType="InputType.Email"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Email"
+                          Required RequiredError="Email is required."
+                          Class="mb-4"
+                          Immediate="true" />
+
+            <MudTextField @bind-Value="_password"
+                          Label="Password"
+                          Variant="Variant.Outlined"
+                          InputType="@(_showPassword ? InputType.Text : InputType.Password)"
+                          Adornment="Adornment.End"
+                          AdornmentIcon="@(_showPassword ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
+                          OnAdornmentClick="() => _showPassword = !_showPassword"
+                          Required RequiredError="Password is required."
+                          Class="mb-2"
+                          Immediate="true" />
+
+            <MudCheckBox @bind-Value="_rememberMe" Label="Remember me" Color="Color.Primary"
+                         Dense="true" Class="mb-4" />
+
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       FullWidth="true"
+                       Size="Size.Large"
+                       Disabled="@(!_isValid || _submitting)"
+                       OnClick="HandleLogin"
+                       Style="border-radius: 8px; text-transform: none; font-weight: 600;">
+                @if (_submitting)
+                {
+                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Inherit" Class="mr-2" />
+                    <span>Signing in...</span>
+                }
+                else
+                {
+                    <span>Sign In</span>
+                }
+            </MudButton>
+        </MudForm>
+
+        <MudDivider Class="my-6" />
+
+        @if (_googleEnabled || _microsoftEnabled)
+        {
+            <MudText Typo="Typo.body2" Align="Align.Center" Class="mb-3 ll-muted">
+                Or continue with
+            </MudText>
+
+            <MudStack Row Justify="Justify.Center" Spacing="3">
+                @if (_googleEnabled)
+                {
+                    <MudButton Variant="Variant.Outlined"
+                               StartIcon="@Icons.Custom.Brands.Google"
+                               OnClick="@(() => ExternalLogin("Google"))"
+                               Style="text-transform: none; border-radius: 8px;">
+                        Google
+                    </MudButton>
+                }
+                @if (_microsoftEnabled)
+                {
+                    <MudButton Variant="Variant.Outlined"
+                               StartIcon="@Icons.Custom.Brands.Microsoft"
+                               OnClick="@(() => ExternalLogin("Microsoft"))"
+                               Style="text-transform: none; border-radius: 8px;">
+                        Microsoft
+                    </MudButton>
+                }
+            </MudStack>
+        }
+        else
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Text">
+                Google/Microsoft sign-in is not configured yet. Use email + password for now.
+            </MudAlert>
+        }
+    </MudCardContent>
+
+    <MudCardActions Class="pa-8 pt-0 d-flex justify-center">
+        <MudText Typo="Typo.body2">
+            Don't have an account?
+            <MudLink Href="/register" Color="Color.Primary" Typo="Typo.body2" Style="font-weight: 600;">
+                Sign up free
+            </MudLink>
+        </MudText>
+    </MudCardActions>
+</MudCard>
+
+@code {
+    private MudForm _form = default!;
+    private bool _isValid;
+    private bool _submitting;
+    private bool _showPassword;
+    private bool _rememberMe;
+    private bool _googleEnabled;
+    private bool _microsoftEnabled;
+
+    private string _email = "";
+    private string _password = "";
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        var uri = new Uri(Navigation.Uri);
+        var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+        _error = query["error"]?.Replace("+", " ");
+        _googleEnabled = !string.IsNullOrWhiteSpace(Configuration["Authentication:Google:ClientId"])
+            && !string.IsNullOrWhiteSpace(Configuration["Authentication:Google:ClientSecret"]);
+        _microsoftEnabled = !string.IsNullOrWhiteSpace(Configuration["Authentication:Microsoft:ClientId"])
+            && !string.IsNullOrWhiteSpace(Configuration["Authentication:Microsoft:ClientSecret"]);
+    }
+
+    private async Task HandleLogin()
+    {
+        await _form.Validate();
+        if (!_isValid) return;
+
+        _submitting = true;
+        StateHasChanged();
+
+        var data = new Dictionary<string, string>
+        {
+            ["email"] = _email,
+            ["password"] = _password,
+            ["rememberMe"] = _rememberMe.ToString()
+        };
+
+        await JS.InvokeVoidAsync("authInterop.submitForm", "/auth/login", data);
+    }
+
+    private void ExternalLogin(string provider)
+    {
+        Navigation.NavigateTo($"/auth/external-login?provider={provider}", forceLoad: true);
+    }
+}

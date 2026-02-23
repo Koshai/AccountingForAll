@@ -1,0 +1,472 @@
+@page "/dashboard"
+@rendermode InteractiveServer
+
+@using Accounting.Application.Interfaces
+@using Accounting.Application.DTOs
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize]
+
+@inject IReportService ReportService
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+
+<PageTitle>Dashboard - LedgerLite</PageTitle>
+
+@if (_loading)
+{
+    <MudStack AlignItems="AlignItems.Center" Justify="Justify.Center" Style="min-height: 60vh;">
+        <MudProgressCircular Color="Color.Primary" Indeterminate="true" Size="Size.Large" />
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-3">Loading dashboard...</MudText>
+    </MudStack>
+}
+else if (_dashboard is not null)
+{
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-5">
+        <div>
+            <MudText Typo="Typo.h4" Class="font-weight-bold">Dashboard</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">@DateTime.Today.ToString("dddd, MMMM d, yyyy")</MudText>
+        </div>
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Default"
+                   StartIcon="@Icons.Material.Filled.Refresh"
+                   OnClick="RefreshAsync"
+                   Size="Size.Small">
+            Refresh
+        </MudButton>
+    </MudStack>
+
+    <LearnPanel Title="Welcome to LedgerLite — Accounting Made Simple" StartExpanded="true">
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.body2">
+                This dashboard shows your business's financial health at a glance.
+                Here's what each number means:
+            </MudText>
+            <MudGrid>
+                <MudItem xs="12" sm="6" md="3">
+                    <MudStack Row="true" AlignItems="AlignItems.Start" Spacing="1">
+                        <MudIcon Icon="@Icons.Material.Filled.AccountBalance" Color="Color.Primary" Size="Size.Small" />
+                        <div>
+                            <MudText Typo="Typo.subtitle2" Color="Color.Primary" Style="font-weight:700">Cash on Hand</MudText>
+                            <MudText Typo="Typo.caption">How much liquid money you have right now in all bank and cash accounts</MudText>
+                        </div>
+                    </MudStack>
+                </MudItem>
+                <MudItem xs="12" sm="6" md="3">
+                    <MudStack Row="true" AlignItems="AlignItems.Start" Spacing="1">
+                        <MudIcon Icon="@Icons.Material.Filled.TrendingUp" Color="Color.Success" Size="Size.Small" />
+                        <div>
+                            <MudText Typo="Typo.subtitle2" Color="Color.Success" Style="font-weight:700">Receivables</MudText>
+                            <MudText Typo="Typo.caption">Money customers owe you for invoices not yet paid</MudText>
+                        </div>
+                    </MudStack>
+                </MudItem>
+                <MudItem xs="12" sm="6" md="3">
+                    <MudStack Row="true" AlignItems="AlignItems.Start" Spacing="1">
+                        <MudIcon Icon="@Icons.Material.Filled.TrendingDown" Color="Color.Warning" Size="Size.Small" />
+                        <div>
+                            <MudText Typo="Typo.subtitle2" Color="Color.Warning" Style="font-weight:700">Payables</MudText>
+                            <MudText Typo="Typo.caption">Money you owe to vendors for bills not yet paid</MudText>
+                        </div>
+                    </MudStack>
+                </MudItem>
+                <MudItem xs="12" sm="6" md="3">
+                    <MudStack Row="true" AlignItems="AlignItems.Start" Spacing="1">
+                        <MudIcon Icon="@Icons.Material.Filled.ShowChart" Color="Color.Info" Size="Size.Small" />
+                        <div>
+                            <MudText Typo="Typo.subtitle2" Color="Color.Info" Style="font-weight:700">Net Income</MudText>
+                            <MudText Typo="Typo.caption">Revenue minus expenses — are you making or losing money?</MudText>
+                        </div>
+                    </MudStack>
+                </MudItem>
+            </MudGrid>
+            <MudAlert Severity="Severity.Success" Variant="Variant.Text" Dense="true">
+                <strong>Getting started?</strong> Use the Quick Actions on the right to create your first invoice, record a bill, or make a journal entry.
+                Each page has a "Learn" panel to explain accounting concepts as you go!
+            </MudAlert>
+        </MudStack>
+    </LearnPanel>
+
+    @* Alerts *@
+    @if (_dashboard.OverdueInvoiceCount > 0 || _dashboard.OverdueBillCount > 0)
+    {
+        <MudStack Spacing="2" Class="mb-4">
+            @if (_dashboard.OverdueInvoiceCount > 0)
+            {
+                <MudAlert Severity="Severity.Error"
+                          Icon="@Icons.Material.Filled.Warning"
+                          Dense="true"
+                          Variant="Variant.Filled"
+                          ShowCloseIcon="false">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                        <span>
+                            <strong>@_dashboard.OverdueInvoiceCount overdue @(_dashboard.OverdueInvoiceCount == 1 ? "invoice" : "invoices")</strong>
+                            — immediate attention required
+                        </span>
+                        <MudButton Size="Size.Small"
+                                   Variant="Variant.Filled"
+                                   Color="Color.Error"
+                                   Style="background: rgba(255,255,255,0.2);"
+                                   OnClick="@(() => Navigation.NavigateTo("/invoices"))">
+                            View Invoices
+                        </MudButton>
+                    </MudStack>
+                </MudAlert>
+            }
+            @if (_dashboard.OverdueBillCount > 0)
+            {
+                <MudAlert Severity="Severity.Warning"
+                          Icon="@Icons.Material.Filled.Receipt"
+                          Dense="true"
+                          Variant="Variant.Filled"
+                          ShowCloseIcon="false">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                        <span>
+                            <strong>@_dashboard.OverdueBillCount overdue @(_dashboard.OverdueBillCount == 1 ? "bill" : "bills")</strong>
+                            — payment past due
+                        </span>
+                        <MudButton Size="Size.Small"
+                                   Variant="Variant.Filled"
+                                   Color="Color.Warning"
+                                   Style="background: rgba(255,255,255,0.2);"
+                                   OnClick="@(() => Navigation.NavigateTo("/bills"))">
+                            View Bills
+                        </MudButton>
+                    </MudStack>
+                </MudAlert>
+            }
+        </MudStack>
+    }
+
+    @* KPI Cards *@
+    <MudGrid Class="mb-4">
+        @* Cash on Hand *@
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Elevation="0" Class="pa-4 rounded-lg ll-bento-card" Style="border-top: 4px solid var(--mud-palette-primary); position: relative; overflow: hidden;">
+                <MudStack Spacing="1">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                        <MudText Typo="Typo.overline" Color="Color.Secondary" Style="font-size: 0.7rem; letter-spacing: 0.08em;">CASH ON HAND</MudText>
+                        <MudIcon Icon="@Icons.Material.Filled.AccountBalance" Color="Color.Primary" Size="Size.Medium" Style="opacity: 0.7;" />
+                    </MudStack>
+                    <MudText Typo="Typo.h5" Class="font-weight-bold">@_dashboard.TotalCash.ToString("C")</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Available liquid assets</MudText>
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+
+        @* Accounts Receivable *@
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Elevation="0" Class="pa-4 rounded-lg ll-bento-card" Style="border-top: 4px solid var(--mud-palette-success); position: relative; overflow: hidden;">
+                <MudStack Spacing="1">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                        <MudText Typo="Typo.overline" Color="Color.Secondary" Style="font-size: 0.7rem; letter-spacing: 0.08em;">RECEIVABLES</MudText>
+                        <MudIcon Icon="@Icons.Material.Filled.TrendingUp" Color="Color.Success" Size="Size.Medium" Style="opacity: 0.7;" />
+                    </MudStack>
+                    <MudText Typo="Typo.h5" Class="font-weight-bold">@_dashboard.TotalReceivables.ToString("C")</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Outstanding from customers</MudText>
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+
+        @* Accounts Payable *@
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Elevation="0" Class="pa-4 rounded-lg ll-bento-card" Style="border-top: 4px solid var(--mud-palette-warning); position: relative; overflow: hidden;">
+                <MudStack Spacing="1">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                        <MudText Typo="Typo.overline" Color="Color.Secondary" Style="font-size: 0.7rem; letter-spacing: 0.08em;">PAYABLES</MudText>
+                        <MudIcon Icon="@Icons.Material.Filled.TrendingDown" Color="Color.Warning" Size="Size.Medium" Style="opacity: 0.7;" />
+                    </MudStack>
+                    <MudText Typo="Typo.h5" Class="font-weight-bold">@_dashboard.TotalPayables.ToString("C")</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Owed to vendors</MudText>
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+
+        @* Net Income *@
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Elevation="0" Class="pa-4 rounded-lg ll-bento-card" Style="@($"border-top: 4px solid {(_dashboard.NetIncome >= 0 ? "var(--mud-palette-info)" : "var(--mud-palette-error)")}; position: relative; overflow: hidden;")">
+                <MudStack Spacing="1">
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                        <MudText Typo="Typo.overline" Color="Color.Secondary" Style="font-size: 0.7rem; letter-spacing: 0.08em;">NET INCOME</MudText>
+                        <MudIcon Icon="@Icons.Material.Filled.ShowChart" Color="@(_dashboard.NetIncome >= 0 ? Color.Info : Color.Error)" Size="Size.Medium" Style="opacity: 0.7;" />
+                    </MudStack>
+                    <MudText Typo="Typo.h5" Class="font-weight-bold" Color="@(_dashboard.NetIncome >= 0 ? Color.Default : Color.Error)">
+                        @_dashboard.NetIncome.ToString("C")
+                    </MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        @(_dashboard.NetIncome >= 0 ? "Profit this period" : "Loss this period")
+                    </MudText>
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    @* Main Content Grid *@
+    <MudGrid>
+        @* Revenue vs Expenses Chart *@
+        <MudItem xs="12" md="8">
+            <MudPaper Elevation="0" Class="pa-4 rounded-lg ll-bento-card" Style="height: 100%;">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+                    <div>
+                        <MudText Typo="Typo.h6" Class="font-weight-medium">Revenue vs Expenses</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">12-month trend</MudText>
+                    </div>
+                    <MudStack Row="true" Spacing="2">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                            <div style="width: 12px; height: 12px; border-radius: 3px; background: var(--mud-palette-primary);"></div>
+                            <MudText Typo="Typo.caption">Revenue</MudText>
+                        </MudStack>
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                            <div style="width: 12px; height: 12px; border-radius: 3px; background: var(--mud-palette-error);"></div>
+                            <MudText Typo="Typo.caption">Expenses</MudText>
+                        </MudStack>
+                    </MudStack>
+                </MudStack>
+
+                @if (_chartLabels is not null && _chartLabels.Length > 0 && _chartSeries.Count > 0)
+                {
+                    <MudChart T="double"
+                              ChartType="ChartType.Bar"
+                              ChartSeries="@_chartSeries"
+                              ChartLabels="@_chartLabels"
+                              Width="100%"
+                              Height="280px"
+                              ChartOptions="@_chartOptions" />
+                }
+                else
+                {
+                    <MudStack AlignItems="AlignItems.Center" Justify="Justify.Center" Style="height: 280px;">
+                        <MudIcon Icon="@Icons.Material.Filled.BarChart" Color="Color.Default" Style="font-size: 3rem; opacity: 0.3;" />
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">No trend data available yet.</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Record transactions to see the chart.</MudText>
+                    </MudStack>
+                }
+            </MudPaper>
+        </MudItem>
+
+        @* Quick Actions *@
+        <MudItem xs="12" md="4">
+            <MudPaper Elevation="0" Class="pa-4 rounded-lg ll-bento-card" Style="height: 100%;">
+                <MudText Typo="Typo.h6" Class="font-weight-medium mb-3">Quick Actions</MudText>
+                <MudStack Spacing="2">
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               FullWidth="true"
+                               StartIcon="@Icons.Material.Filled.ReceiptLong"
+                               Size="Size.Large"
+                               Style="justify-content: flex-start; padding: 12px 16px;"
+                               OnClick="@(() => Navigation.NavigateTo("/invoices/new"))">
+                        <MudStack Spacing="0" Style="text-align: left;">
+                            <span style="font-weight: 600;">New Invoice</span>
+                            <MudText Typo="Typo.caption" Style="opacity: 0.8; font-size: 0.7rem;">Bill a customer</MudText>
+                        </MudStack>
+                    </MudButton>
+
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Warning"
+                               FullWidth="true"
+                               StartIcon="@Icons.Material.Filled.Receipt"
+                               Size="Size.Large"
+                               Style="justify-content: flex-start; padding: 12px 16px;"
+                               OnClick="@(() => Navigation.NavigateTo("/bills/new"))">
+                        <MudStack Spacing="0" Style="text-align: left;">
+                            <span style="font-weight: 600;">New Bill</span>
+                            <MudText Typo="Typo.caption" Style="opacity: 0.8; font-size: 0.7rem;">Record a vendor bill</MudText>
+                        </MudStack>
+                    </MudButton>
+
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Tertiary"
+                               FullWidth="true"
+                               StartIcon="@Icons.Material.Filled.EditNote"
+                               Size="Size.Large"
+                               Style="justify-content: flex-start; padding: 12px 16px;"
+                               OnClick="@(() => Navigation.NavigateTo("/journal-entries/new"))">
+                        <MudStack Spacing="0" Style="text-align: left;">
+                            <span style="font-weight: 600;">New Journal Entry</span>
+                            <MudText Typo="Typo.caption" Style="opacity: 0.8; font-size: 0.7rem;">Manual accounting entry</MudText>
+                        </MudStack>
+                    </MudButton>
+
+                    <MudDivider Class="my-1" />
+
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="font-weight-medium" Style="text-transform: uppercase; letter-spacing: 0.06em;">Reports</MudText>
+
+                    <MudStack Row="true" Spacing="2">
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Default"
+                                   FullWidth="true"
+                                   StartIcon="@Icons.Material.Filled.TrendingUp"
+                                   OnClick="@(() => Navigation.NavigateTo("/reports/profit-loss"))">
+                            P&amp;L
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Default"
+                                   FullWidth="true"
+                                   StartIcon="@Icons.Material.Filled.BarChart"
+                                   OnClick="@(() => Navigation.NavigateTo("/reports/balance-sheet"))">
+                            Balance Sheet
+                        </MudButton>
+                    </MudStack>
+
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Default"
+                               FullWidth="true"
+                               StartIcon="@Icons.Material.Filled.MenuBook"
+                               OnClick="@(() => Navigation.NavigateTo("/general-ledger"))">
+                        General Ledger
+                    </MudButton>
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    @* Recent Transactions *@
+    <MudPaper Elevation="0" Class="pa-4 rounded-lg mt-4 ll-bento-card">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+            <div>
+                <MudText Typo="Typo.h6" Class="font-weight-medium">Recent Transactions</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">Latest financial activity</MudText>
+            </div>
+            <MudButton Variant="Variant.Text"
+                       Color="Color.Primary"
+                       EndIcon="@Icons.Material.Filled.ChevronRight"
+                       OnClick="@(() => Navigation.NavigateTo("/journal-entries"))">
+                View All
+            </MudButton>
+        </MudStack>
+
+        @if (_dashboard.RecentTransactions.Count == 0)
+        {
+            <MudStack AlignItems="AlignItems.Center" Class="pa-6" Spacing="2">
+                <MudIcon Icon="@Icons.Material.Filled.SwapHoriz" Color="Color.Default" Style="font-size: 3rem; opacity: 0.3;" />
+                <MudText Typo="Typo.body2" Color="Color.Secondary">No recent transactions</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">Create a journal entry, invoice, or bill to get started.</MudText>
+            </MudStack>
+        }
+        else
+        {
+            <MudSimpleTable Hover="true" Striped="false" Bordered="false" Dense="true" Style="width: 100%;">
+                <thead>
+                    <tr style="background: var(--mud-palette-background-grey);">
+                        <th style="padding: 10px 12px; text-align: left; font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mud-palette-text-secondary);">Date</th>
+                        <th style="padding: 10px 12px; text-align: left; font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mud-palette-text-secondary);">Description</th>
+                        <th style="padding: 10px 12px; text-align: center; font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mud-palette-text-secondary);">Type</th>
+                        <th style="padding: 10px 12px; text-align: right; font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mud-palette-text-secondary);">Amount</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var tx in _dashboard.RecentTransactions)
+                    {
+                        <tr style="border-bottom: 1px solid var(--mud-palette-divider);">
+                            <td style="padding: 10px 12px; white-space: nowrap;">
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">@tx.Date.ToString("MMM d, yyyy")</MudText>
+                            </td>
+                            <td style="padding: 10px 12px;">
+                                <MudText Typo="Typo.body2">@tx.Description</MudText>
+                            </td>
+                            <td style="padding: 10px 12px; text-align: center;">
+                                <MudChip T="string"
+                                         Color="@GetTransactionTypeColor(tx.Type)"
+                                         Size="Size.Small"
+                                         Variant="Variant.Filled">
+                                    @tx.Type
+                                </MudChip>
+                            </td>
+                            <td style="padding: 10px 12px; text-align: right; white-space: nowrap;">
+                                <MudText Typo="Typo.body2" Class="font-weight-medium">
+                                    @tx.Amount.ToString("C")
+                                </MudText>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+    </MudPaper>
+}
+
+<GuidedTour Steps="_tourSteps" />
+
+@code {
+    private List<TourStepModel> _tourSteps =
+    [
+        new() { Title = "Your Financial Dashboard", Description = "This page gives you a bird's-eye view of your business finances. The four cards at the top show the most important numbers.", Hint = "The dashboard updates in real-time as you record transactions throughout the app." },
+        new() { Title = "Cash on Hand", Description = "Total money available in all your cash and bank accounts. This is your most liquid asset — the money you can spend right now." },
+        new() { Title = "Accounts Receivable", Description = "Money that customers owe you for invoices not yet paid. High receivables mean you've earned the money but haven't collected it yet.", Hint = "Keep an eye on this — if it grows too large, you may have cash flow problems even though you're profitable on paper." },
+        new() { Title = "Accounts Payable", Description = "Money you owe to vendors for bills not yet paid. Managing this well means paying on time without running out of cash." },
+        new() { Title = "Net Income", Description = "Revenue minus expenses for the current period. Green means profit, red means loss." },
+        new() { Title = "Revenue vs Expenses Chart", Description = "The 12-month bar chart shows how your income and spending trend over time. Blue bars = revenue, red bars = expenses. Ideally, blue should be taller than red!" },
+        new() { Title = "Quick Actions", Description = "Shortcuts to the most common tasks: creating a new invoice, recording a bill, or making a journal entry. These save you time versus navigating through the menu." }
+    ];
+
+    private bool _loading = true;
+    private DashboardDto? _dashboard;
+
+    private string[]? _chartLabels;
+    private List<ChartSeries<double>> _chartSeries = [];
+    private ChartOptions _chartOptions = new()
+    {
+        ChartPalette = ["#1976d2", "#d32f2f"]
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDashboardAsync();
+    }
+
+    private async Task LoadDashboardAsync()
+    {
+        _loading = true;
+        try
+        {
+            _dashboard = await ReportService.GetDashboardAsync();
+            BuildChartData();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to load dashboard: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void BuildChartData()
+    {
+        if (_dashboard is null || _dashboard.MonthlyTrend.Count == 0)
+            return;
+
+        _chartLabels = [.. _dashboard.MonthlyTrend.Select(m => m.Month)];
+
+        _chartSeries =
+        [
+            new ChartSeries<double>
+            {
+                Name = "Revenue",
+                Data = _dashboard.MonthlyTrend.Select(m => (double)m.Revenue).ToArray()
+            },
+            new ChartSeries<double>
+            {
+                Name = "Expenses",
+                Data = _dashboard.MonthlyTrend.Select(m => (double)m.Expenses).ToArray()
+            }
+        ];
+    }
+
+    private async Task RefreshAsync()
+    {
+        await LoadDashboardAsync();
+        Snackbar.Add("Dashboard refreshed", Severity.Success);
+    }
+
+    private static Color GetTransactionTypeColor(string type) => type.ToLowerInvariant() switch
+    {
+        "invoice"       => Color.Success,
+        "bill"          => Color.Warning,
+        "journal entry" => Color.Info,
+        "payment"       => Color.Primary,
+        _               => Color.Default
+    };
+}

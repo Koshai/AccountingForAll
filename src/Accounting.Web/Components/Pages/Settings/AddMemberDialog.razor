@@ -1,0 +1,147 @@
+@using Accounting.Infrastructure.Identity
+@using Accounting.Domain.Enums
+@using Microsoft.AspNetCore.Identity
+
+@inject UserManager<ApplicationUser> UserManager
+
+<MudDialog Class="ll-bento-card">
+    <TitleContent>
+        <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+            <MudIcon Icon="@Icons.Material.Filled.PersonAdd" Color="Color.Primary" />
+            <MudText Typo="Typo.h6">Add Team Member</MudText>
+        </MudStack>
+    </TitleContent>
+
+    <DialogContent>
+        <MudForm @ref="_form" @bind-IsValid="_isValid">
+            <MudGrid Spacing="3">
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_fullName"
+                                  Label="Full Name"
+                                  Variant="Variant.Outlined"
+                                  Adornment="Adornment.Start"
+                                  AdornmentIcon="@Icons.Material.Filled.Person"
+                                  Required RequiredError="Name is required."
+                                  Immediate="true" />
+                </MudItem>
+
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_email"
+                                  Label="Email"
+                                  Variant="Variant.Outlined"
+                                  InputType="InputType.Email"
+                                  Adornment="Adornment.Start"
+                                  AdornmentIcon="@Icons.Material.Filled.Email"
+                                  Required RequiredError="Email is required."
+                                  Immediate="true" />
+                </MudItem>
+
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_password"
+                                  Label="Temporary Password"
+                                  Variant="Variant.Outlined"
+                                  InputType="InputType.Password"
+                                  Adornment="Adornment.Start"
+                                  AdornmentIcon="@Icons.Material.Filled.Lock"
+                                  Required RequiredError="Password is required."
+                                  HelperText="Min 8 characters, must include uppercase, lowercase, and a digit. Share this password with the team member."
+                                  Immediate="true" />
+                </MudItem>
+
+                <MudItem xs="12">
+                    <MudSelect @bind-Value="_role"
+                               Label="Role"
+                               Variant="Variant.Outlined"
+                               Adornment="Adornment.Start"
+                               AdornmentIcon="@Icons.Material.Filled.Badge">
+                        <MudSelectItem Value="TenantRole.Admin">Admin — Can manage team and settings</MudSelectItem>
+                        <MudSelectItem Value="TenantRole.Member">Member — Can create and edit transactions</MudSelectItem>
+                        <MudSelectItem Value="TenantRole.Viewer">Viewer — Read-only access</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+
+                @if (!string.IsNullOrEmpty(_errorMessage))
+                {
+                    <MudItem xs="12">
+                        <MudAlert Severity="Severity.Error" Dense="true">@_errorMessage</MudAlert>
+                    </MudItem>
+                }
+            </MudGrid>
+        </MudForm>
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="Cancel" Variant="Variant.Text">Cancel</MudButton>
+        <MudButton OnClick="Submit"
+                   Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   Disabled="@(!_isValid || _submitting)"
+                   StartIcon="@Icons.Material.Filled.PersonAdd">
+            @if (_submitting)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Inherit" Class="mr-2" />
+                <span>Adding...</span>
+            }
+            else
+            {
+                <span>Add Member</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Guid TenantId { get; set; }
+
+    private MudForm _form = default!;
+    private bool _isValid;
+    private bool _submitting;
+
+    private string _fullName = "";
+    private string _email = "";
+    private string _password = "";
+    private TenantRole _role = TenantRole.Member;
+    private string? _errorMessage;
+
+    private async Task Submit()
+    {
+        await _form.Validate();
+        if (!_isValid) return;
+
+        _submitting = true;
+        _errorMessage = null;
+
+        var existingUser = await UserManager.FindByEmailAsync(_email);
+        if (existingUser is not null)
+        {
+            _errorMessage = "A user with this email already exists.";
+            _submitting = false;
+            return;
+        }
+
+        var user = new ApplicationUser
+        {
+            UserName = _email,
+            Email = _email,
+            FullName = _fullName,
+            TenantId = TenantId,
+            Role = _role,
+            EmailConfirmed = true
+        };
+
+        var result = await UserManager.CreateAsync(user, _password);
+
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        else
+        {
+            _errorMessage = string.Join(" ", result.Errors.Select(e => e.Description));
+            _submitting = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}

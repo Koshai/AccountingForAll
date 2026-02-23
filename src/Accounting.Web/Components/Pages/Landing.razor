@@ -1,0 +1,180 @@
+@page "/"
+@layout LandingLayout
+
+@using Microsoft.AspNetCore.Components.Authorization
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>LedgerLite - Simple Accounting for Everyone</PageTitle>
+
+<AuthorizeView>
+    <Authorized>
+    </Authorized>
+    <NotAuthorized>
+        @* ── Hero Section ─────────────────────────────────────────────── *@
+        <div class="ll-hero-gradient" style="padding: 80px 0 100px; text-align: center; color: white;">
+            <MudContainer MaxWidth="MaxWidth.Medium">
+                <MudIcon Icon="@Icons.Material.Filled.AutoStories"
+                         Style="font-size: 4rem; color: rgba(255,255,255,0.9);" />
+                <MudText Typo="Typo.h2" Style="color: white;" Class="mt-4 ll-brand-title">
+                    LedgerLite
+                </MudText>
+                <MudText Typo="Typo.h5" Style="color: rgba(255,255,255,0.85); font-weight: 300;" Class="mt-2 mb-6">
+                    Accounting made simple — even if you've never opened a ledger.
+                </MudText>
+                <MudStack Row Justify="Justify.Center" Spacing="3">
+                    <MudButton Href="/register"
+                               Variant="Variant.Filled"
+                               Size="Size.Large"
+                               Style="background: white; color: #1565C0; font-weight: 700;
+                                      border-radius: 12px; text-transform: none; padding: 12px 32px;">
+                        Get Started Free
+                    </MudButton>
+                    <MudButton Href="/getting-started"
+                               Variant="Variant.Outlined"
+                               Size="Size.Large"
+                               Style="border-color: rgba(255,255,255,0.6); color: white;
+                                      border-radius: 12px; text-transform: none; padding: 12px 32px;">
+                        Learn Accounting Basics
+                    </MudButton>
+                </MudStack>
+            </MudContainer>
+        </div>
+
+        @* ── Feature Cards ────────────────────────────────────────────── *@
+        <MudContainer MaxWidth="MaxWidth.Large" Class="py-16">
+            <MudText Typo="Typo.h4" Align="Align.Center" Class="ll-section-title" GutterBottom="true">
+                Everything You Need to Manage Your Books
+            </MudText>
+            <MudText Typo="Typo.body1" Align="Align.Center" Color="Color.Secondary" Class="mb-10"
+                     Style="max-width: 600px; margin: 0 auto;">
+                Built for small businesses, freelancers, and anyone who wants to understand where their money goes.
+            </MudText>
+
+            <MudGrid Spacing="4" Justify="Justify.Center">
+                <MudItem xs="12" sm="6" md="3">
+                    <MudCard Elevation="0" Class="ll-bento-card" Style="height: 100%;">
+                        <MudCardContent Class="text-center pa-6">
+                            <MudIcon Icon="@Icons.Material.Filled.AccountTree" Color="Color.Primary"
+                                     Style="font-size: 3rem;" />
+                            <MudText Typo="Typo.h6" Class="mt-3 ll-section-title">Chart of Accounts</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-2">
+                                Start with 30 standard accounts pre-configured. Add your own as you grow.
+                            </MudText>
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+
+                <MudItem xs="12" sm="6" md="3">
+                    <MudCard Elevation="0" Class="ll-bento-card" Style="height: 100%;">
+                        <MudCardContent Class="text-center pa-6">
+                            <MudIcon Icon="@Icons.Material.Filled.Receipt" Color="Color.Success"
+                                     Style="font-size: 3rem;" />
+                            <MudText Typo="Typo.h6" Class="mt-3 ll-section-title">Invoicing</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-2">
+                                Create and send invoices. Track what customers owe you and record payments.
+                            </MudText>
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+
+                <MudItem xs="12" sm="6" md="3">
+                    <MudCard Elevation="0" Class="ll-bento-card" Style="height: 100%;">
+                        <MudCardContent Class="text-center pa-6">
+                            <MudIcon Icon="@Icons.Material.Filled.ShoppingCart" Color="Color.Warning"
+                                     Style="font-size: 3rem;" />
+                            <MudText Typo="Typo.h6" Class="mt-3 ll-section-title">Bill Tracking</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-2">
+                                Record bills from vendors, track due dates, and manage payments.
+                            </MudText>
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+
+                <MudItem xs="12" sm="6" md="3">
+                    <MudCard Elevation="0" Class="ll-bento-card" Style="height: 100%;">
+                        <MudCardContent Class="text-center pa-6">
+                            <MudIcon Icon="@Icons.Material.Filled.Assessment" Color="Color.Info"
+                                     Style="font-size: 3rem;" />
+                            <MudText Typo="Typo.h6" Class="mt-3 ll-section-title">Reports</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-2">
+                                Profit & Loss, Balance Sheet — see your financial health at a glance.
+                            </MudText>
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+            </MudGrid>
+        </MudContainer>
+
+        @* ── How It Works ─────────────────────────────────────────────── *@
+        <div class="ll-elevated" style="padding: 64px 0; margin: 0 24px;">
+            <MudContainer MaxWidth="MaxWidth.Medium">
+                <MudText Typo="Typo.h4" Align="Align.Center" Class="mb-8 ll-section-title">
+                    Get Started in 3 Steps
+                </MudText>
+
+                <MudGrid Spacing="4" Justify="Justify.Center">
+                    <MudItem xs="12" sm="4">
+                        <div class="text-center">
+                            <MudAvatar Color="Color.Primary" Size="Size.Large" Style="font-size: 1.5rem; font-weight: 700;">1</MudAvatar>
+                            <MudText Typo="Typo.h6" Class="mt-3 ll-section-title">Sign Up</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1">
+                                Create your account with email or Google/Microsoft. Takes 30 seconds.
+                            </MudText>
+                        </div>
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <div class="text-center">
+                            <MudAvatar Color="Color.Primary" Size="Size.Large" Style="font-size: 1.5rem; font-weight: 700;">2</MudAvatar>
+                            <MudText Typo="Typo.h6" Class="mt-3 ll-section-title">Learn the Basics</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1">
+                                Follow the built-in tutorial to understand accounting fundamentals.
+                            </MudText>
+                        </div>
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <div class="text-center">
+                            <MudAvatar Color="Color.Primary" Size="Size.Large" Style="font-size: 1.5rem; font-weight: 700;">3</MudAvatar>
+                            <MudText Typo="Typo.h6" Class="mt-3 ll-section-title">Start Tracking</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1">
+                                Create invoices, record expenses, and run reports. It's that easy.
+                            </MudText>
+                        </div>
+                    </MudItem>
+                </MudGrid>
+            </MudContainer>
+        </div>
+
+        @* ── CTA Footer ───────────────────────────────────────────────── *@
+        <div style="padding: 64px 0; text-align: center;">
+            <MudContainer MaxWidth="MaxWidth.Small">
+                <MudText Typo="Typo.h4" Class="mb-3 ll-section-title">
+                    Ready to Take Control of Your Finances?
+                </MudText>
+                <MudText Typo="Typo.body1" Color="Color.Secondary" Class="mb-6">
+                    No credit card required. Free to use.
+                </MudText>
+                <MudButton Href="/register"
+                           Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           Size="Size.Large"
+                           Style="border-radius: 12px; text-transform: none; font-weight: 700; padding: 14px 40px;">
+                    Sign Up Free
+                </MudButton>
+            </MudContainer>
+        </div>
+    </NotAuthorized>
+</AuthorizeView>
+
+@code {
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        if (authState.User.Identity?.IsAuthenticated == true)
+        {
+            Navigation.NavigateTo("/dashboard", replace: true);
+        }
+    }
+}

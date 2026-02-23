@@ -1,0 +1,12 @@
+@* A small help icon with tooltip for persistent field-level hints *@
+<MudTooltip Text="@Text" Placement="@Placement" Arrow="true">
+    <MudIcon Icon="@Icons.Material.Outlined.HelpOutline"
+             Size="Size.Small"
+             Class="ll-hint-icon"
+             Style="cursor: help; vertical-align: middle; margin-left: 4px;" />
+</MudTooltip>
+
+@code {
+    [Parameter] public string Text { get; set; } = string.Empty;
+    [Parameter] public Placement Placement { get; set; } = Placement.Top;
+}

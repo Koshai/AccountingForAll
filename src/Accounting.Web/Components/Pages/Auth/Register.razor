@@ -1,0 +1,239 @@
+@page "/register"
+@layout AuthLayout
+
+@using Accounting.Domain.Enums
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject IConfiguration Configuration
+
+<PageTitle>Sign Up - LedgerLite</PageTitle>
+
+<MudCard Elevation="0" Class="ll-auth-card">
+    <MudCardContent Class="pa-8">
+        <MudText Typo="Typo.h5" Align="Align.Center" GutterBottom="true" Class="ll-section-title">
+            Create Your Account
+        </MudText>
+        <MudText Typo="Typo.body2" Align="Align.Center" Color="Color.Secondary" Class="mb-6">
+            Start managing your finances in minutes
+        </MudText>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">@_error</MudAlert>
+        }
+
+        <MudForm @ref="_form" @bind-IsValid="_isValid">
+            <MudTextField @bind-Value="_fullName"
+                          Label="Full Name"
+                          Variant="Variant.Outlined"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Person"
+                          Required RequiredError="Name is required."
+                          Class="mb-4"
+                          Immediate="true" />
+
+            <MudTextField @bind-Value="_email"
+                          Label="Email"
+                          Variant="Variant.Outlined"
+                          InputType="InputType.Email"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Email"
+                          Required RequiredError="Email is required."
+                          Class="mb-4"
+                          Immediate="true" />
+
+            <MudTextField @bind-Value="_password"
+                          Label="Password"
+                          Variant="Variant.Outlined"
+                          InputType="@(_showPassword ? InputType.Text : InputType.Password)"
+                          Adornment="Adornment.End"
+                          AdornmentIcon="@(_showPassword ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
+                          OnAdornmentClick="() => _showPassword = !_showPassword"
+                          Required RequiredError="Password is required."
+                          Validation="@(new Func<string, string?>(ValidatePassword))"
+                          Class="mb-4"
+                          Immediate="true" />
+
+            <MudTextField @bind-Value="_confirmPassword"
+                          Label="Confirm Password"
+                          Variant="Variant.Outlined"
+                          InputType="InputType.Password"
+                          Required RequiredError="Please confirm your password."
+                          Validation="@(new Func<string, string?>(ValidateConfirmPassword))"
+                          Class="mb-4"
+                          Immediate="true" />
+
+            <MudDivider Class="my-4" />
+
+            <MudTextField @bind-Value="_companyName"
+                          Label="Company / Business Name"
+                          Variant="Variant.Outlined"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Business"
+                          Required RequiredError="Company name is required."
+                          HelperText="Your personal name works fine for individual use."
+                          Class="mb-4"
+                          Immediate="true" />
+
+            <MudSelect @bind-Value="_tenantType"
+                       Label="Account Type"
+                       Variant="Variant.Outlined"
+                       Adornment="Adornment.Start"
+                       AdornmentIcon="@Icons.Material.Filled.Category"
+                       HelperText="@GetTenantTypeHelper()"
+                       Class="mb-6">
+                <MudSelectItem Value="TenantType.Company">
+                    <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                        <MudIcon Icon="@Icons.Material.Filled.Business" Size="Size.Small" />
+                        <span>Company / Business</span>
+                    </MudStack>
+                </MudSelectItem>
+                <MudSelectItem Value="TenantType.Individual">
+                    <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                        <MudIcon Icon="@Icons.Material.Filled.Person" Size="Size.Small" />
+                        <span>Individual / Personal</span>
+                    </MudStack>
+                </MudSelectItem>
+            </MudSelect>
+
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       FullWidth="true"
+                       Size="Size.Large"
+                       Disabled="@(!_isValid || _submitting)"
+                       OnClick="HandleRegister"
+                       Style="border-radius: 8px; text-transform: none; font-weight: 600;">
+                @if (_submitting)
+                {
+                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Inherit" Class="mr-2" />
+                    <span>Creating account...</span>
+                }
+                else
+                {
+                    <span>Create Account</span>
+                }
+            </MudButton>
+        </MudForm>
+
+        <MudDivider Class="my-6" />
+
+        @if (_googleEnabled || _microsoftEnabled)
+        {
+            <MudText Typo="Typo.body2" Align="Align.Center" Class="mb-3 ll-muted">
+                Or sign up with
+            </MudText>
+
+            <MudStack Row Justify="Justify.Center" Spacing="3">
+                @if (_googleEnabled)
+                {
+                    <MudButton Variant="Variant.Outlined"
+                               StartIcon="@Icons.Custom.Brands.Google"
+                               OnClick="@(() => ExternalLogin("Google"))"
+                               Style="text-transform: none; border-radius: 8px;">
+                        Google
+                    </MudButton>
+                }
+                @if (_microsoftEnabled)
+                {
+                    <MudButton Variant="Variant.Outlined"
+                               StartIcon="@Icons.Custom.Brands.Microsoft"
+                               OnClick="@(() => ExternalLogin("Microsoft"))"
+                               Style="text-transform: none; border-radius: 8px;">
+                        Microsoft
+                    </MudButton>
+                }
+            </MudStack>
+        }
+        else
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Text">
+                Google/Microsoft sign-up is not configured yet. Use the registration form above.
+            </MudAlert>
+        }
+    </MudCardContent>
+
+    <MudCardActions Class="pa-8 pt-0 d-flex justify-center">
+        <MudText Typo="Typo.body2">
+            Already have an account?
+            <MudLink Href="/login" Color="Color.Primary" Typo="Typo.body2" Style="font-weight: 600;">
+                Sign in
+            </MudLink>
+        </MudText>
+    </MudCardActions>
+</MudCard>
+
+@code {
+    private MudForm _form = default!;
+    private bool _isValid;
+    private bool _submitting;
+    private bool _showPassword;
+    private bool _googleEnabled;
+    private bool _microsoftEnabled;
+
+    private string _fullName = "";
+    private string _email = "";
+    private string _password = "";
+    private string _confirmPassword = "";
+    private string _companyName = "";
+    private TenantType _tenantType = TenantType.Company;
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        var uri = new Uri(Navigation.Uri);
+        var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+        _error = query["error"]?.Replace("+", " ");
+        _googleEnabled = !string.IsNullOrWhiteSpace(Configuration["Authentication:Google:ClientId"])
+            && !string.IsNullOrWhiteSpace(Configuration["Authentication:Google:ClientSecret"]);
+        _microsoftEnabled = !string.IsNullOrWhiteSpace(Configuration["Authentication:Microsoft:ClientId"])
+            && !string.IsNullOrWhiteSpace(Configuration["Authentication:Microsoft:ClientSecret"]);
+    }
+
+    private async Task HandleRegister()
+    {
+        await _form.Validate();
+        if (!_isValid) return;
+
+        _submitting = true;
+        StateHasChanged();
+
+        var data = new Dictionary<string, string>
+        {
+            ["fullName"] = _fullName,
+            ["email"] = _email,
+            ["password"] = _password,
+            ["companyName"] = _companyName,
+            ["tenantType"] = _tenantType.ToString()
+        };
+
+        await JS.InvokeVoidAsync("authInterop.submitForm", "/auth/register", data);
+    }
+
+    private void ExternalLogin(string provider)
+    {
+        Navigation.NavigateTo($"/auth/external-login?provider={provider}", forceLoad: true);
+    }
+
+    private string? ValidatePassword(string pw)
+    {
+        if (string.IsNullOrEmpty(pw)) return null;
+        if (pw.Length < 8) return "Password must be at least 8 characters.";
+        if (!pw.Any(char.IsDigit)) return "Password must contain at least one digit.";
+        if (!pw.Any(char.IsUpper)) return "Password must contain at least one uppercase letter.";
+        if (!pw.Any(char.IsLower)) return "Password must contain at least one lowercase letter.";
+        return null;
+    }
+
+    private string? ValidateConfirmPassword(string confirm)
+    {
+        if (confirm != _password) return "Passwords do not match.";
+        return null;
+    }
+
+    private string GetTenantTypeHelper() => _tenantType switch
+    {
+        TenantType.Company => "For businesses — track company income, expenses, and payroll.",
+        TenantType.Individual => "For personal use — manage your own finances and budgets.",
+        _ => ""
+    };
+}

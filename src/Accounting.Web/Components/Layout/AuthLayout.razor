@@ -1,0 +1,27 @@
+@inherits LayoutComponentBase
+@using Accounting.Web.Theme
+
+<MudThemeProvider Theme="@AppTheme.Current" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudMainContent>
+        <div class="ll-auth-shell">
+            <MudContainer MaxWidth="MaxWidth.Small">
+                <div class="d-flex flex-column align-center mb-6">
+                    <MudIcon Icon="@Icons.Material.Filled.AutoStories" Size="Size.Large"
+                             Style="color: white; font-size: 3rem;" />
+                    <MudText Typo="Typo.h3" Style="color: white;" Class="mt-2 ll-brand-title">
+                        LedgerLite
+                    </MudText>
+                    <MudText Typo="Typo.subtitle1" Style="color: rgba(255,255,255,0.8);">
+                        Simple accounting for everyone
+                    </MudText>
+                </div>
+                @Body
+            </MudContainer>
+        </div>
+    </MudMainContent>
+</MudLayout>

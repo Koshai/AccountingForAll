@@ -1,0 +1,181 @@
+@using Accounting.Application.Interfaces
+@using Accounting.Application.DTOs
+
+@inject IVendorService VendorService
+@inject ISnackbar Snackbar
+
+<MudDialog Class="ll-bento-card">
+    <TitleContent>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            <MudIcon Icon="@(IsEditMode ? Icons.Material.Filled.Edit : Icons.Material.Filled.AddBusiness)" Color="Color.Primary" />
+            <MudText Typo="Typo.h6">@(IsEditMode ? "Edit Vendor" : "Add Vendor")</MudText>
+        </MudStack>
+    </TitleContent>
+
+    <DialogContent>
+        <MudForm @ref="_form" @bind-IsValid="_isValid">
+            <MudStack Spacing="3">
+                <MudTextField @bind-Value="_model.Name"
+                              Label="Name"
+                              Required="true"
+                              RequiredError="Name is required."
+                              Variant="Variant.Outlined"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Business"
+                              MaxLength="200"
+                              Counter="200"
+                              Immediate="true" />
+
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="6">
+                        <MudTextField @bind-Value="_model.Email"
+                                      Label="Email"
+                                      InputType="InputType.Email"
+                                      Variant="Variant.Outlined"
+                                      Adornment="Adornment.Start"
+                                      AdornmentIcon="@Icons.Material.Filled.Email"
+                                      Validation="@(new System.ComponentModel.DataAnnotations.EmailAddressAttribute())"
+                                      MaxLength="200" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField @bind-Value="_model.Phone"
+                                      Label="Phone"
+                                      Variant="Variant.Outlined"
+                                      Adornment="Adornment.Start"
+                                      AdornmentIcon="@Icons.Material.Filled.Phone"
+                                      MaxLength="50" />
+                    </MudItem>
+                </MudGrid>
+
+                <MudDivider />
+                <MudText Typo="Typo.subtitle2" Color="Color.Secondary" Class="mt-1">Address</MudText>
+
+                <MudTextField @bind-Value="_model.Address"
+                              Label="Street Address"
+                              Variant="Variant.Outlined"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Home"
+                              MaxLength="300" />
+
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="5">
+                        <MudTextField @bind-Value="_model.City"
+                                      Label="City"
+                                      Variant="Variant.Outlined"
+                                      MaxLength="100" />
+                    </MudItem>
+                    <MudItem xs="12" sm="3">
+                        <MudTextField @bind-Value="_model.State"
+                                      Label="State / Province"
+                                      Variant="Variant.Outlined"
+                                      MaxLength="100" />
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <MudTextField @bind-Value="_model.ZipCode"
+                                      Label="Zip / Postal Code"
+                                      Variant="Variant.Outlined"
+                                      MaxLength="20" />
+                    </MudItem>
+                </MudGrid>
+
+                <MudTextField @bind-Value="_model.Country"
+                              Label="Country"
+                              Variant="Variant.Outlined"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Filled.Public"
+                              MaxLength="100" />
+
+                <MudDivider />
+                <MudText Typo="Typo.subtitle2" Color="Color.Secondary" Class="mt-1">Billing</MudText>
+
+                <MudNumericField @bind-Value="_model.PaymentTermDays"
+                                 Label="Payment Term (days)"
+                                 Variant="Variant.Outlined"
+                                 Adornment="Adornment.End"
+                                 AdornmentText="days"
+                                 Min="0"
+                                 Max="365"
+                                 HideSpinButtons="false" />
+            </MudStack>
+        </MudForm>
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="Cancel" Disabled="_saving">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   OnClick="Submit"
+                   Disabled="_saving || !_isValid"
+                   StartIcon="@(IsEditMode ? Icons.Material.Filled.Save : Icons.Material.Filled.Add)">
+            @if (_saving)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="me-2" />
+                <span>Saving...</span>
+            }
+            else
+            {
+                @(IsEditMode ? "Save Changes" : "Add Vendor")
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter] public VendorDto? ExistingVendor { get; set; }
+
+    private bool IsEditMode => ExistingVendor is not null;
+
+    private MudForm _form = null!;
+    private bool _isValid;
+    private bool _saving;
+
+    private CreateVendorDto _model = new() { PaymentTermDays = 30 };
+
+    protected override void OnParametersSet()
+    {
+        if (ExistingVendor is not null)
+        {
+            _model = new CreateVendorDto
+            {
+                Name = ExistingVendor.Name,
+                Email = ExistingVendor.Email,
+                Phone = ExistingVendor.Phone,
+                Address = ExistingVendor.Address,
+                City = ExistingVendor.City,
+                State = ExistingVendor.State,
+                ZipCode = ExistingVendor.ZipCode,
+                Country = ExistingVendor.Country,
+                PaymentTermDays = ExistingVendor.PaymentTermDays
+            };
+        }
+    }
+
+    private async Task Submit()
+    {
+        await _form.Validate();
+        if (!_isValid) return;
+
+        _saving = true;
+        try
+        {
+            if (IsEditMode)
+                await VendorService.UpdateVendorAsync(ExistingVendor!.Id, _model);
+            else
+                await VendorService.CreateVendorAsync(_model);
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to save vendor: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}

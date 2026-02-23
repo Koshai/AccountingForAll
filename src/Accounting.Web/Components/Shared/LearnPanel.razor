@@ -1,0 +1,67 @@
+@* 
+    A collapsible educational panel that teaches accounting concepts in-context.
+    Users can dismiss it, and it remembers their preference via a cascading parameter.
+*@
+
+<MudPaper Elevation="0"
+          Class="@($"mb-4 rounded-lg overflow-hidden ll-learn-panel {(_dismissed ? "d-none" : "")}")">
+
+    @* Header bar — always visible *@
+    <MudStack Row="true"
+              AlignItems="AlignItems.Center"
+              Class="px-4 py-2 cursor-pointer"
+              Style="user-select: none;"
+              @onclick="Toggle">
+        <MudIcon Icon="@Icons.Material.Filled.School"
+                 Color="Color.Info"
+                 Size="Size.Small" />
+        <MudText Typo="Typo.subtitle2"
+                 Color="Color.Info"
+                 Style="font-weight: 700; letter-spacing: 0.02em;">
+            @Title
+        </MudText>
+        <MudSpacer />
+        <MudTooltip Text="@(_expanded ? "Collapse" : "Expand")">
+            <MudIconButton Icon="@(_expanded ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
+                           Color="Color.Info"
+                           Size="Size.Small" />
+        </MudTooltip>
+        <MudTooltip Text="Dismiss this tip">
+            <span @onclick:stopPropagation="true">
+                <MudIconButton Icon="@Icons.Material.Filled.Close"
+                               Color="Color.Default"
+                               Size="Size.Small"
+                               OnClick="Dismiss" />
+            </span>
+        </MudTooltip>
+    </MudStack>
+
+    @* Expandable body *@
+    <MudCollapse Expanded="_expanded">
+        <MudDivider Style="border-color: rgba(25,118,210,0.15);" />
+        <div class="px-4 py-3" style="font-size: 0.875rem; line-height: 1.65; color: var(--mud-palette-text-primary);">
+            @ChildContent
+        </div>
+    </MudCollapse>
+</MudPaper>
+
+@code {
+    [Parameter] public string Title { get; set; } = "Accounting 101";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public bool StartExpanded { get; set; } = true;
+
+    private bool _expanded;
+    private bool _dismissed;
+
+    protected override void OnInitialized()
+    {
+        _expanded = StartExpanded;
+    }
+
+    private void Toggle() => _expanded = !_expanded;
+
+    private void Dismiss(MouseEventArgs e)
+    {
+        _dismissed = true;
+    }
+}

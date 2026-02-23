@@ -1,0 +1,600 @@
+@page "/chart-of-accounts"
+@rendermode InteractiveServer
+
+@using Accounting.Application.Interfaces
+@using Accounting.Application.DTOs
+@using Accounting.Domain.Enums
+
+@inject IChartOfAccountsService AccountService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Chart of Accounts</PageTitle>
+
+<MudStack Spacing="0" Class="pa-4 pa-sm-6 ll-page-stack">
+
+    @* ── Header ──────────────────────────────────────────────────────────── *@
+    <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-6" Wrap="Wrap.Wrap">
+        <MudStack Spacing="0">
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                <MudIcon Icon="Icons.Material.Filled.AccountTree" Color="Color.Primary" Size="Size.Large" />
+                <MudText Typo="Typo.h4" Class="ll-section-title">
+                    Chart of Accounts
+                </MudText>
+            </MudStack>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="ml-1 ll-muted">
+                Organise and manage every financial account in your business.
+            </MudText>
+        </MudStack>
+
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="Icons.Material.Filled.Add"
+                   OnClick="OpenAddDialog"
+                   Size="Size.Medium"
+                   Disabled="_loading"
+                   Class="mt-2 mt-sm-0 ll-mobile-full-btn">
+            Add Account
+        </MudButton>
+    </MudStack>
+
+    <LearnPanel Title="Learn: What is a Chart of Accounts?" StartExpanded="false">
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.body2">
+                Think of the <strong>Chart of Accounts</strong> as your business's filing system for money. Every single dollar
+                that flows through your business gets sorted into one of <strong>five categories</strong>:
+            </MudText>
+            <MudGrid>
+                <MudItem xs="12" sm="6" md="4">
+                    <MudStack Row="true" AlignItems="AlignItems.Start" Spacing="2">
+                        <MudIcon Icon="@Icons.Material.Filled.AccountBalance" Style="color:#22c55e; margin-top:2px" Size="Size.Small" />
+                        <div>
+                            <MudText Typo="Typo.subtitle2" Style="color:#22c55e; font-weight:700">Assets</MudText>
+                            <MudText Typo="Typo.caption">Things you <strong>own</strong> — cash in the bank, equipment, money customers owe you</MudText>
+                        </div>
+                    </MudStack>
+                </MudItem>
+                <MudItem xs="12" sm="6" md="4">
+                    <MudStack Row="true" AlignItems="AlignItems.Start" Spacing="2">
+                        <MudIcon Icon="@Icons.Material.Filled.CreditCard" Style="color:#ef4444; margin-top:2px" Size="Size.Small" />
+                        <div>
+                            <MudText Typo="Typo.subtitle2" Style="color:#ef4444; font-weight:700">Liabilities</MudText>
+                            <MudText Typo="Typo.caption">Things you <strong>owe</strong> — loans, credit card balances, unpaid bills</MudText>
+                        </div>
+                    </MudStack>
+                </MudItem>
+                <MudItem xs="12" sm="6" md="4">
+                    <MudStack Row="true" AlignItems="AlignItems.Start" Spacing="2">
+                        <MudIcon Icon="@Icons.Material.Filled.Equalizer" Style="color:#3b82f6; margin-top:2px" Size="Size.Small" />
+                        <div>
+                            <MudText Typo="Typo.subtitle2" Style="color:#3b82f6; font-weight:700">Equity</MudText>
+                            <MudText Typo="Typo.caption">What's left after paying all debts — the owner's stake in the business</MudText>
+                        </div>
+                    </MudStack>
+                </MudItem>
+                <MudItem xs="12" sm="6" md="4">
+                    <MudStack Row="true" AlignItems="AlignItems.Start" Spacing="2">
+                        <MudIcon Icon="@Icons.Material.Filled.TrendingUp" Style="color:#14b8a6; margin-top:2px" Size="Size.Small" />
+                        <div>
+                            <MudText Typo="Typo.subtitle2" Style="color:#14b8a6; font-weight:700">Revenue</MudText>
+                            <MudText Typo="Typo.caption">Money you <strong>earn</strong> — sales, service fees, interest income</MudText>
+                        </div>
+                    </MudStack>
+                </MudItem>
+                <MudItem xs="12" sm="6" md="4">
+                    <MudStack Row="true" AlignItems="AlignItems.Start" Spacing="2">
+                        <MudIcon Icon="@Icons.Material.Filled.ShoppingCart" Style="color:#f97316; margin-top:2px" Size="Size.Small" />
+                        <div>
+                            <MudText Typo="Typo.subtitle2" Style="color:#f97316; font-weight:700">Expenses</MudText>
+                            <MudText Typo="Typo.caption">Money you <strong>spend</strong> — rent, salaries, office supplies, utilities</MudText>
+                        </div>
+                    </MudStack>
+                </MudItem>
+            </MudGrid>
+            <MudAlert Severity="Severity.Info" Variant="Variant.Text" Dense="true" Class="mt-1">
+                <strong>The Golden Rule:</strong> Assets = Liabilities + Equity. This equation must always balance — it's how accountants verify nothing is missing.
+            </MudAlert>
+        </MudStack>
+    </LearnPanel>
+
+    @* ── Summary chips ───────────────────────────────────────────────────── *@
+    @if (!_loading && _allAccounts.Any())
+    {
+        <MudStack Row Spacing="2" Class="mb-5 flex-wrap ll-coa-chip-row">
+            @foreach (var type in Enum.GetValues<AccountType>())
+            {
+                var count = _allAccounts.Count(a => a.AccountType == type);
+                <MudTooltip Text="@GetTypeDescription(type)" Placement="Placement.Bottom">
+                    <MudChip T="string"
+                             Icon="@GetTypeIcon(type)"
+                             Style="@($"background:{GetTypeHex(type)}18; border:1px solid {GetTypeHex(type)}55; color:{GetTypeHex(type)}")"
+                             Size="Size.Medium"
+                             Label="true">
+                        @type &nbsp;<strong>@count</strong>
+                    </MudChip>
+                </MudTooltip>
+            }
+            <MudSpacer Class="ll-hide-mobile" />
+            <MudTooltip Text="Toggle inactive accounts" Placement="Placement.Bottom">
+                <MudToggleIconButton @bind-Toggled="_showInactive"
+                                     Icon="Icons.Material.Filled.VisibilityOff"
+                                     ToggledIcon="Icons.Material.Filled.Visibility"
+                                     Color="Color.Default"
+                                     ToggledColor="Color.Primary" />
+            </MudTooltip>
+        </MudStack>
+    }
+
+    @* ── Toolbar: search + type filter ──────────────────────────────────── *@
+    <MudPaper Elevation="0"
+              Class="mb-4 pa-3 pa-sm-4 rounded-lg ll-bento-card">
+        <MudStack Row AlignItems="AlignItems.Center" Spacing="3" Wrap="Wrap.Wrap">
+            <MudTextField @bind-Value="_searchText"
+                          Placeholder="Search accounts…"
+                          Variant="Variant.Outlined"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="Icons.Material.Filled.Search"
+                          Immediate="true"
+                          DebounceInterval="150"
+                          Clearable
+                          Margin="Margin.Dense"
+                          Style="min-width:240px; flex:1" />
+
+            <MudSelect @bind-Value="_typeFilter"
+                       Label="Account Type"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       Clearable
+                       Style="min-width:180px"
+                       AdornmentIcon="Icons.Material.Filled.FilterList"
+                       Adornment="Adornment.Start">
+                <MudSelectItem Value="@((AccountType?)null)">All Types</MudSelectItem>
+                @foreach (var type in Enum.GetValues<AccountType>())
+                {
+                    <MudSelectItem Value="@((AccountType?)type)">
+                        <MudStack Row AlignItems="AlignItems.Center" Spacing="1">
+                            <MudIcon Icon="@GetTypeIcon(type)" Color="@GetMudColor(type)" Size="Size.Small" />
+                            <span>@type</span>
+                        </MudStack>
+                    </MudSelectItem>
+                }
+            </MudSelect>
+        </MudStack>
+    </MudPaper>
+
+    @* ── Loading skeleton ────────────────────────────────────────────────── *@
+    @if (_loading)
+    {
+        <MudStack Spacing="2">
+            @for (int i = 0; i < 8; i++)
+            {
+                <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="52px" Class="rounded-lg" />
+            }
+        </MudStack>
+    }
+    else if (_error is not null)
+    {
+        @* ── Error state ─────────────────────────────────────────────────── *@
+        <MudAlert Severity="Severity.Error" Class="mt-4">
+            <MudText Typo="Typo.body1">@_error</MudText>
+            <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="LoadAccountsAsync" Class="mt-2">
+                Retry
+            </MudButton>
+        </MudAlert>
+    }
+    else if (!FilteredAccounts.Any())
+    {
+        @* ── Empty state ──────────────────────────────────────────────────── *@
+        <MudPaper Class="pa-12 d-flex flex-column align-center justify-center rounded-xl ll-bento-card"
+                  Elevation="0"
+                  Style="border:2px dashed var(--mud-palette-divider); min-height:320px">
+            <MudIcon Icon="Icons.Material.Filled.AccountBalanceWallet"
+                     Size="Size.Large"
+                     Color="Color.Secondary"
+                     Style="font-size:4rem; opacity:0.35; margin-bottom:1rem" />
+            <MudText Typo="Typo.h6" Color="Color.Secondary" Align="Align.Center">
+                @(_allAccounts.Any() ? "No accounts match your filter." : "No accounts yet.")
+            </MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Align="Align.Center" Class="mt-1 mb-4">
+                @(_allAccounts.Any()
+                    ? "Try clearing the search or changing the type filter."
+                    : "Add your first account to get started.")
+            </MudText>
+            @if (!_allAccounts.Any())
+            {
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="Icons.Material.Filled.Add"
+                           OnClick="OpenAddDialog">
+                    Add First Account
+                </MudButton>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="ClearFilters">
+                    Clear Filters
+                </MudButton>
+            }
+        </MudPaper>
+    }
+    else
+    {
+        @* ── Grouped account table ────────────────────────────────────────── *@
+        @foreach (var group in GroupedAccounts)
+        {
+            <MudPaper Elevation="0"
+                      Class="mb-5 rounded-xl overflow-hidden ll-bento-card"
+                      Style="@($"border:1.5px solid {GetTypeHex(group.Key)}40")">
+
+                @* Group header *@
+                <MudStack Row
+                          AlignItems="AlignItems.Center"
+                          Spacing="2"
+                          Class="px-4 py-3"
+                          Style="@($"background:linear-gradient(135deg,{GetTypeHex(group.Key)}18,{GetTypeHex(group.Key)}08)")">
+                    <MudIcon Icon="@GetTypeIcon(group.Key)"
+                             Style="@($"color:{GetTypeHex(group.Key)}")"
+                             Size="Size.Medium" />
+                    <MudText Typo="Typo.subtitle1"
+                             Style="@($"font-weight:700; color:{GetTypeHex(group.Key)}")">
+                        @group.Key.ToString().ToUpper()
+                    </MudText>
+                    <MudTooltip Text="@GetTypeDescription(group.Key)" Placement="Placement.Right">
+                        <MudIcon Icon="Icons.Material.Outlined.Info"
+                                 Class="ll-hint-icon"
+                                 Size="Size.Small"
+                                 Style="opacity:0.5; cursor:help" />
+                    </MudTooltip>
+                    <MudSpacer />
+                    <MudChip T="string"
+                             Size="Size.Small"
+                             Style="@($"background:{GetTypeHex(group.Key)}22; color:{GetTypeHex(group.Key)}; font-weight:600")"
+                             Label="true">
+                        @group.Value.Count acc.
+                    </MudChip>
+                    <MudText Typo="Typo.subtitle2"
+                             Style="@($"color:{GetTypeHex(group.Key)}; font-weight:700; min-width:110px; text-align:right")">
+                        @FormatCurrency(group.Value.Sum(a => a.CurrentBalance))
+                    </MudText>
+                </MudStack>
+
+                @* Table header *@
+                <MudDivider Style="@($"border-color:{GetTypeHex(group.Key)}30")" />
+                <MudStack Row
+                          AlignItems="AlignItems.Center"
+                          Wrap="Wrap.Wrap"
+                          Class="px-4 py-2"
+                          Style="background:var(--mud-palette-surface)">
+                    <MudStack Row AlignItems="AlignItems.Center" Style="width:90px; flex-shrink:0">
+                        <MudText Typo="Typo.overline" Class="ll-table-header">Number</MudText>
+                        <HintIcon Text="A unique code identifying this account (e.g., 1000 for Cash). Numbers typically follow a pattern: 1xxx=Assets, 2xxx=Liabilities, 3xxx=Equity, 4xxx=Revenue, 5-7xxx=Expenses." />
+                    </MudStack>
+                    <MudText Typo="Typo.overline" Class="ll-table-header" Style="flex:1;">Name</MudText>
+                    <MudStack Row AlignItems="AlignItems.Center" Style="width:130px; justify-content:flex-end">
+                        <MudText Typo="Typo.overline" Class="ll-table-header">Balance</MudText>
+                        <HintIcon Text="Current balance calculated from all posted transactions. For Assets and Expenses, debits increase the balance. For Liabilities, Equity, and Revenue, credits increase it." />
+                    </MudStack>
+                    <MudStack Row AlignItems="AlignItems.Center" Style="width:80px; justify-content:center">
+                        <MudText Typo="Typo.overline" Class="ll-table-header">Status</MudText>
+                        <HintIcon Text="Active accounts appear in dropdowns and can receive new transactions. Inactive accounts are hidden but their history is preserved." />
+                    </MudStack>
+                    <MudText Typo="Typo.overline" Class="ll-table-header" Style="width:100px; text-align:center;">Actions</MudText>
+                </MudStack>
+                <MudDivider />
+
+                @* Account rows *@
+                @foreach (var account in group.Value)
+                {
+                    var isSubAccount = account.ParentAccountId.HasValue;
+                    <MudStack Row
+                              AlignItems="AlignItems.Center"
+                              Wrap="Wrap.Wrap"
+                              Class="px-4 py-2 account-row"
+                              Style="@GetRowStyle(account)"
+                              @key="account.Id">
+
+                        @* Number *@
+                        <MudText Typo="Typo.body2"
+                                 Style="@($"width:90px; flex-shrink:0; font-family:monospace; font-weight:600; color:{GetTypeHex(account.AccountType)}")">
+                            @if (isSubAccount)
+                            {
+                                <span style="opacity:0.4; margin-right:4px">└</span>
+                            }
+                            @account.AccountNumber
+                        </MudText>
+
+                        @* Name + description *@
+                        <MudStack Spacing="0" Style="flex:1; min-width:0">
+                            <MudText Typo="Typo.body2"
+                                     Style="@($"font-weight:{(isSubAccount ? "400" : "600")}; {(account.IsActive ? "" : "opacity:0.45; text-decoration:line-through")}")">
+                                @account.Name
+                            </MudText>
+                            @if (!string.IsNullOrWhiteSpace(account.Description))
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary"
+                                         Style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:420px">
+                                    @account.Description
+                                </MudText>
+                            }
+                            @if (account.IsSystemAccount)
+                            {
+                                <MudChip T="string" Size="Size.Small" Icon="Icons.Material.Filled.Lock"
+                                         Color="Color.Default" Label="true" Style="height:18px; font-size:10px; margin-top:2px">
+                                    system
+                                </MudChip>
+                            }
+                        </MudStack>
+
+                        @* Balance *@
+                        <MudText Typo="Typo.body2"
+                                 Style="@($"width:130px; text-align:right; font-weight:600; font-variant-numeric:tabular-nums; color:{(account.CurrentBalance < 0 ? "var(--mud-palette-error)" : "inherit")}")">
+                            @FormatCurrency(account.CurrentBalance)
+                        </MudText>
+
+                        @* Active toggle *@
+                        <MudStack Style="width:80px; align-items:center">
+                            <MudTooltip Text="@(account.IsActive ? "Click to deactivate" : "Click to activate")"
+                                        Placement="Placement.Left">
+                                <MudIconButton Icon="@(account.IsActive ? Icons.Material.Filled.ToggleOn : Icons.Material.Filled.ToggleOff)"
+                                               Style="@($"color:{(account.IsActive ? "var(--mud-palette-success)" : "var(--mud-palette-text-secondary)")}")"
+                                               Size="Size.Small"
+                                               OnClick="() => ToggleActiveAsync(account)"
+                                               Disabled="account.IsSystemAccount" />
+                            </MudTooltip>
+                        </MudStack>
+
+                        @* Actions *@
+                        <MudStack Row Style="width:100px; justify-content:center" Spacing="0">
+                            <MudTooltip Text="Edit account" Placement="Placement.Left">
+                                <MudIconButton Icon="Icons.Material.Filled.EditNote"
+                                               Color="Color.Primary"
+                                               Size="Size.Small"
+                                               OnClick="() => OpenEditDialog(account)"
+                                               Disabled="account.IsSystemAccount" />
+                            </MudTooltip>
+                        </MudStack>
+                    </MudStack>
+
+                    @if (account != group.Value.Last())
+                    {
+                        <MudDivider Style="opacity:0.35" />
+                    }
+                }
+
+            </MudPaper>
+        }
+    }
+
+    <GuidedTour Steps="_tourSteps" />
+</MudStack>
+
+@code {
+    private List<TourStepModel> _tourSteps =
+    [
+        new() { Title = "Account Type Summary", Description = "These colored chips show how many accounts you have in each category. Hover over any chip to learn what that type means.", Hint = "Assets (green) = what you own. Liabilities (red) = what you owe." },
+        new() { Title = "Search & Filter", Description = "Use the search bar to find accounts by name or number. The type dropdown filters to show only one category at a time." },
+        new() { Title = "Account Groups", Description = "Accounts are grouped by type with color-coded headers. Each group shows the total balance for all accounts in that category." },
+        new() { Title = "Account Balances", Description = "The 'Balance' column shows the current balance calculated from all posted journal entries. Negative balances appear in red." },
+        new() { Title = "Add New Account", Description = "Click 'Add Account' to create a new account. You'll choose a type, give it a number and name, and optionally set an opening balance.", Hint = "The system comes pre-loaded with standard accounts. You only need to add custom ones specific to your business." },
+        new() { Title = "Active/Inactive Toggle", Description = "Click the toggle icon to deactivate accounts you no longer use. Inactive accounts won't appear in dropdowns but their history is preserved.", Hint = "System accounts (marked with a lock icon) cannot be deactivated." }
+    ];
+
+    private List<AccountDto> _allAccounts = [];
+    private bool _loading = true;
+    private string? _error;
+
+    private string _searchText = string.Empty;
+    private AccountType? _typeFilter;
+    private bool _showInactive = true;
+
+    // ── Computed properties ──────────────────────────────────────────────────
+
+    private IEnumerable<AccountDto> FilteredAccounts => _allAccounts
+        .Where(a => (_showInactive || a.IsActive))
+        .Where(a => _typeFilter is null || a.AccountType == _typeFilter)
+        .Where(a =>
+            string.IsNullOrWhiteSpace(_searchText) ||
+            a.AccountNumber.Contains(_searchText, StringComparison.OrdinalIgnoreCase) ||
+            a.Name.Contains(_searchText, StringComparison.OrdinalIgnoreCase) ||
+            (a.Description?.Contains(_searchText, StringComparison.OrdinalIgnoreCase) ?? false));
+
+    private Dictionary<AccountType, List<AccountDto>> GroupedAccounts =>
+        Enum.GetValues<AccountType>()
+            .Select(t => new
+            {
+                Type = t,
+                Accounts = FilteredAccounts
+                    .Where(a => a.AccountType == t)
+                    .OrderBy(a => a.AccountNumber)
+                    .ToList()
+            })
+            .Where(g => g.Accounts.Any())
+            .ToDictionary(g => g.Type, g => g.Accounts);
+
+    // ── Lifecycle ────────────────────────────────────────────────────────────
+
+    protected override async Task OnInitializedAsync() => await LoadAccountsAsync();
+
+    private async Task LoadAccountsAsync()
+    {
+        _loading = true;
+        _error = null;
+        StateHasChanged();
+        try
+        {
+            _allAccounts = await AccountService.GetAllAccountsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Failed to load accounts: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    // ── Actions ──────────────────────────────────────────────────────────────
+
+    private async Task OpenAddDialog()
+    {
+        var options = new DialogOptions
+        {
+            CloseButton        = true,
+            MaxWidth           = MaxWidth.Medium,
+            FullWidth          = true,
+            CloseOnEscapeKey   = true
+        };
+
+        var parameters = new DialogParameters
+        {
+            [nameof(AccountDialog.ExistingAccount)] = null,
+            [nameof(AccountDialog.ParentAccounts)]  = _allAccounts
+        };
+
+        var dialog = await DialogService.ShowAsync<AccountDialog>("New Account", parameters, options);
+        var result = await dialog.Result;
+
+        if (result is { Canceled: false, Data: CreateAccountDto dto })
+        {
+            try
+            {
+                var created = await AccountService.CreateAccountAsync(dto);
+                _allAccounts.Add(created);
+                Snackbar.Add($"Account '{created.Name}' created.", Severity.Success);
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add(ex.Message, Severity.Error);
+            }
+        }
+    }
+
+    private async Task OpenEditDialog(AccountDto account)
+    {
+        var options = new DialogOptions
+        {
+            CloseButton      = true,
+            MaxWidth         = MaxWidth.Medium,
+            FullWidth        = true,
+            CloseOnEscapeKey = true
+        };
+
+        var parameters = new DialogParameters
+        {
+            [nameof(AccountDialog.ExistingAccount)] = account,
+            [nameof(AccountDialog.ParentAccounts)]  = _allAccounts
+        };
+
+        var dialog = await DialogService.ShowAsync<AccountDialog>("Edit Account", parameters, options);
+        var result = await dialog.Result;
+
+        if (result is { Canceled: false, Data: UpdateAccountDto dto })
+        {
+            try
+            {
+                var updated = await AccountService.UpdateAccountAsync(dto);
+                var idx = _allAccounts.FindIndex(a => a.Id == updated.Id);
+                if (idx >= 0) _allAccounts[idx] = updated;
+                Snackbar.Add($"Account '{updated.Name}' updated.", Severity.Success);
+            }
+            catch (Exception ex)
+            {
+                Snackbar.Add(ex.Message, Severity.Error);
+            }
+        }
+    }
+
+    private async Task ToggleActiveAsync(AccountDto account)
+    {
+        try
+        {
+            await AccountService.ToggleAccountActiveAsync(account.Id);
+            var idx = _allAccounts.FindIndex(a => a.Id == account.Id);
+            if (idx >= 0)
+            {
+                var updated = _allAccounts[idx];
+                _allAccounts[idx] = new AccountDto
+                {
+                    Id               = updated.Id,
+                    AccountNumber    = updated.AccountNumber,
+                    Name             = updated.Name,
+                    Description      = updated.Description,
+                    AccountType      = updated.AccountType,
+                    ParentAccountId  = updated.ParentAccountId,
+                    ParentAccountName = updated.ParentAccountName,
+                    OpeningBalance   = updated.OpeningBalance,
+                    CurrentBalance   = updated.CurrentBalance,
+                    IsActive         = !updated.IsActive,
+                    IsSystemAccount  = updated.IsSystemAccount
+                };
+            }
+            var newState = !account.IsActive;
+            Snackbar.Add(
+                $"'{account.Name}' is now {(newState ? "active" : "inactive")}.",
+                newState ? Severity.Success : Severity.Normal);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private void ClearFilters()
+    {
+        _searchText  = string.Empty;
+        _typeFilter  = null;
+        _showInactive = true;
+    }
+
+    // ── Styling helpers ──────────────────────────────────────────────────────
+
+    private static string GetRowStyle(AccountDto account)
+    {
+        var opacity = account.IsActive ? "1" : "0.55";
+        return $"opacity:{opacity};";
+    }
+
+    private static string FormatCurrency(decimal value) =>
+        value.ToString("C2", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+
+    private static string GetTypeHex(AccountType type) => type switch
+    {
+        AccountType.Asset     => "#22c55e",   // green-500
+        AccountType.Liability => "#ef4444",   // red-500
+        AccountType.Equity    => "#3b82f6",   // blue-500
+        AccountType.Revenue   => "#14b8a6",   // teal-500
+        AccountType.Expense   => "#f97316",   // orange-500
+        _                     => "#6b7280"
+    };
+
+    private static string GetTypeIcon(AccountType type) => type switch
+    {
+        AccountType.Asset     => Icons.Material.Filled.AccountBalance,
+        AccountType.Liability => Icons.Material.Filled.CreditCard,
+        AccountType.Equity    => Icons.Material.Filled.Equalizer,
+        AccountType.Revenue   => Icons.Material.Filled.TrendingUp,
+        AccountType.Expense   => Icons.Material.Filled.ShoppingCart,
+        _                     => Icons.Material.Filled.Circle
+    };
+
+    private static Color GetMudColor(AccountType type) => type switch
+    {
+        AccountType.Asset     => Color.Success,
+        AccountType.Liability => Color.Error,
+        AccountType.Equity    => Color.Info,
+        AccountType.Revenue   => Color.Tertiary,
+        AccountType.Expense   => Color.Warning,
+        _                     => Color.Default
+    };
+
+    private static string GetTypeDescription(AccountType type) => type switch
+    {
+        AccountType.Asset     => "Resources owned or controlled by the business — cash, equipment, receivables.",
+        AccountType.Liability => "Obligations owed to others — loans, payables, deferred revenue.",
+        AccountType.Equity    => "Owners' residual interest after liabilities — capital, retained earnings.",
+        AccountType.Revenue   => "Income earned from business operations — sales, fees.",
+        AccountType.Expense   => "Costs incurred to generate revenue — rent, salaries, utilities.",
+        _                     => ""
+    };
+}

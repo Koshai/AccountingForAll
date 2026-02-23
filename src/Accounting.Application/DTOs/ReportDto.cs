@@ -1,0 +1,46 @@
+namespace Accounting.Application.DTOs;
+
+public class FinancialReportDto
+{
+    public string ReportName { get; set; } = string.Empty;
+    public DateTime AsOfDate { get; set; }
+    public DateTime? FromDate { get; set; }
+    public DateTime? ToDate { get; set; }
+    public List<ReportSectionDto> Sections { get; set; } = [];
+    public decimal GrandTotal { get; set; }
+}
+
+public class ReportSectionDto
+{
+    public string Title { get; set; } = string.Empty;
+    public List<ReportLineDto> Lines { get; set; } = [];
+    public decimal SectionTotal { get; set; }
+}
+
+public class ReportLineDto
+{
+    public string AccountNumber { get; set; } = string.Empty;
+    public string AccountName { get; set; } = string.Empty;
+    public decimal Balance { get; set; }
+    public int Depth { get; set; }
+}
+
+public class GeneralLedgerDto
+{
+    public int AccountId { get; set; }
+    public string AccountNumber { get; set; } = string.Empty;
+    public string AccountName { get; set; } = string.Empty;
+    public decimal OpeningBalance { get; set; }
+    public decimal ClosingBalance { get; set; }
+    public List<LedgerTransactionDto> Transactions { get; set; } = [];
+}
+
+public class LedgerTransactionDto
+{
+    public DateTime Date { get; set; }
+    public string EntryNumber { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public decimal Debit { get; set; }
+    public decimal Credit { get; set; }
+    public decimal RunningBalance { get; set; }
+}

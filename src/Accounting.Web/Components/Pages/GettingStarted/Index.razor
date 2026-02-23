@@ -1,0 +1,430 @@
+@page "/getting-started"
+@rendermode InteractiveServer
+
+@using Accounting.Infrastructure.Data
+@using Accounting.Infrastructure.Services
+@using Accounting.Domain.Entities
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Components.Authorization
+
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject ITenantService TenantService
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Getting Started - LedgerLite</PageTitle>
+
+<MudStack Spacing="0" Class="pa-4 pa-sm-6" Style="max-width: 900px; margin: 0 auto;">
+
+    @* ── Guest Banner ─────────────────────────────────────────────────────── *@
+    @if (!_isAuthenticated)
+    {
+        <MudAlert Severity="Severity.Info" Dense="false" Class="mb-6" Icon="@Icons.Material.Filled.Info">
+            <MudStack Spacing="1">
+                <MudText Typo="Typo.body1" Style="font-weight: 600;">
+                    You're browsing as a guest
+                </MudText>
+                <MudText Typo="Typo.body2">
+                    Read through the accounting concepts below. To try the interactive features (loading sample data, creating invoices, etc.),
+                    <MudLink Href="/register" Color="Color.Primary" Typo="Typo.body2" Style="font-weight: 600;">sign up for a free account</MudLink>.
+                </MudText>
+            </MudStack>
+        </MudAlert>
+    }
+
+    @* ── Header ──────────────────────────────────────────────────────────── *@
+    <MudStack Spacing="2" Class="mb-6">
+        <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+            <MudIcon Icon="@Icons.Material.Filled.School" Color="Color.Primary" Size="Size.Large" />
+            <MudText Typo="Typo.h4" Style="font-weight: 700; letter-spacing: -0.5px;">
+                Getting Started with LedgerLite
+            </MudText>
+        </MudStack>
+        <MudText Typo="Typo.body1" Color="Color.Secondary" Style="line-height: 1.6;">
+            Learn accounting basics in 15 minutes using a sample bakery business
+        </MudText>
+        @if (_isAuthenticated)
+        {
+            <MudStack Spacing="1" Class="mt-2">
+                <MudStack Row AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Your progress</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">@_completedSteps of 11 steps</MudText>
+                </MudStack>
+                <MudProgressLinear Color="Color.Primary" Value="@_progressPercent" Rounded="true" Size="Size.Medium" />
+            </MudStack>
+        }
+    </MudStack>
+
+    @* ── Load Sample Company (authenticated only) ─────────────────────────── *@
+    @if (_isAuthenticated)
+    {
+        <MudPaper Elevation="0" Class="pa-4 rounded-lg mb-6 ll-bento-card" Style="border: 2px dashed var(--mud-palette-primary); background: linear-gradient(135deg, rgba(25,118,210,0.04), transparent);">
+            <MudStack Spacing="3">
+                <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                    <MudIcon Icon="@Icons.Material.Filled.BakeryDining" Color="Color.Primary" />
+                    <MudText Typo="Typo.h6" Style="font-weight: 600;">Load Sample Company</MudText>
+                </MudStack>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Style="line-height: 1.6;">
+                    Load "Sweet Crumbs Bakery" — a sample company with customers, vendors, invoices, bills, and journal entries. This lets you explore the app with real data.
+                </MudText>
+                @if (_sampleLoadStatus is not null)
+                {
+                    <MudAlert Severity="@(_sampleLoadStatus == "success" ? Severity.Success : Severity.Info)" Dense="true">
+                        @if (_sampleLoadStatus == "success")
+                        {
+                            <span><strong>Sample company loaded!</strong> @(_sampleCompanyName) is ready. Explore the tutorial steps below.</span>
+                        }
+                        else
+                        {
+                            <span><strong>Already loaded.</strong> @(_sampleCompanyName) was previously loaded. You can explore the data in the steps below.</span>
+                        }
+                    </MudAlert>
+                }
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@(_seeding ? Icons.Material.Filled.HourglassEmpty : Icons.Material.Filled.PlayArrow)"
+                           OnClick="LoadSampleCompanyAsync"
+                           Disabled="_seeding"
+                           Size="Size.Medium">
+                    @if (_seeding)
+                    {
+                        <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                            <MudProgressCircular Color="Color.Surface" Indeterminate="true" Size="Size.Small" />
+                            <span>Loading sample data...</span>
+                        </MudStack>
+                    }
+                    else
+                    {
+                        <span>@(_sampleLoadStatus is null ? "Load Sample Company" : "Reload Sample Company")</span>
+                    }
+                </MudButton>
+            </MudStack>
+        </MudPaper>
+    }
+
+    @* ── Tutorial Steps ───────────────────────────────────────────────────── *@
+    <MudStack Spacing="3" Class="mb-8">
+        @foreach (var step in _steps)
+        {
+            <MudPaper Elevation="2" Class="rounded-lg overflow-hidden" Style="@GetStepBorderStyle(step.Number)">
+                <div class="pa-4">
+                    <MudStack Spacing="3">
+                        <MudStack Row AlignItems="AlignItems.Start" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap">
+                            <MudStack Row AlignItems="AlignItems.Center" Spacing="3">
+                                <MudChip T="string" Color="@GetStepColor(step.Number)" Size="Size.Large" Style="min-width: 40px; justify-content: center; font-weight: 700;">
+                                    @step.Number
+                                </MudChip>
+                                <MudText Typo="Typo.h6" Style="font-weight: 600;">@step.Title</MudText>
+                            </MudStack>
+                            @if (_isAuthenticated)
+                            {
+                                <MudCheckBox T="bool" Value="step.Completed" ValueChanged="v => OnStepChecked(step, v)" Color="Color.Primary" Label="Done" />
+                            }
+                        </MudStack>
+
+                        <MudText Typo="Typo.body1" Style="line-height: 1.7; color: var(--mud-palette-text-primary);">
+                            @step.Concept
+                        </MudText>
+
+                        <MudExpansionPanels Elevation="0" Class="mt-2" Style="border: 1px solid var(--mud-palette-divider); border-radius: 8px;">
+                            <MudExpansionPanel Text="What happens behind the scenes" is-initially-expanded="false">
+                                <MudText Typo="Typo.body2" Color="Color.Secondary" Style="line-height: 1.65;">
+                                    @step.BehindTheScenes
+                                </MudText>
+                            </MudExpansionPanel>
+                        </MudExpansionPanels>
+
+                        @if (!string.IsNullOrEmpty(step.WhatToLookFor))
+                        {
+                            <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Text" Icon="@Icons.Material.Filled.Visibility">
+                                <strong>What to look for:</strong> @step.WhatToLookFor
+                            </MudAlert>
+                        }
+
+                        <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                            @if (_isAuthenticated)
+                            {
+                                <MudButton Variant="Variant.Outlined"
+                                           Color="Color.Primary"
+                                           StartIcon="@Icons.Material.Filled.OpenInNew"
+                                           Href="@step.TryItLink"
+                                           Target="_self"
+                                           Size="Size.Small">
+                                    Try it
+                                </MudButton>
+                            }
+                            else
+                            {
+                                <MudButton Variant="Variant.Outlined"
+                                           Color="Color.Primary"
+                                           StartIcon="@Icons.Material.Filled.PersonAdd"
+                                           Href="/register"
+                                           Size="Size.Small">
+                                    Sign up to try it
+                                </MudButton>
+                            }
+                        </MudStack>
+                    </MudStack>
+                </div>
+            </MudPaper>
+        }
+    </MudStack>
+
+    @* ── Completion / CTA Section ─────────────────────────────────────────── *@
+    @if (_isAuthenticated)
+    {
+        <MudPaper Elevation="0" Class="pa-6 rounded-lg text-center ll-bento-card" Style="@(_allComplete ? "border: 2px solid var(--mud-palette-success); background: linear-gradient(135deg, rgba(46,125,50,0.06), transparent);" : "opacity: 0.85;")">
+            @if (_allComplete)
+            {
+                <MudStack Spacing="3" AlignItems="AlignItems.Center">
+                    <MudIcon Icon="@Icons.Material.Filled.Celebration" Color="Color.Success" Style="font-size: 4rem;" />
+                    <MudText Typo="Typo.h5" Style="font-weight: 700;">Congratulations!</MudText>
+                    <MudText Typo="Typo.body1" Color="Color.Secondary" Style="max-width: 500px;">
+                        You've completed the LedgerLite tutorial. You now understand the basics of double-entry bookkeeping, invoices, bills, and key reports.
+                    </MudText>
+                    <MudStack Row Spacing="2" Justify="Justify.Center" Wrap="Wrap.Wrap">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="/dashboard" StartIcon="@Icons.Material.Filled.Dashboard">
+                            Go to Dashboard
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Default" Href="/chart-of-accounts" StartIcon="@Icons.Material.Filled.Explore">
+                            Explore on your own
+                        </MudButton>
+                    </MudStack>
+                    <MudText Typo="Typo.h6" Color="Color.Success" Style="font-weight: 600;">You're ready!</MudText>
+                </MudStack>
+            }
+            else
+            {
+                <MudStack Spacing="2" AlignItems="AlignItems.Center">
+                    <MudIcon Icon="@Icons.Material.Filled.Flag" Color="Color.Default" Style="font-size: 3rem; opacity: 0.5;" />
+                    <MudText Typo="Typo.body1" Color="Color.Secondary">Complete all 11 steps and check them off to see your congratulations message!</MudText>
+                </MudStack>
+            }
+        </MudPaper>
+    }
+    else
+    {
+        <MudPaper Elevation="0" Class="pa-6 rounded-lg text-center ll-bento-card" Style="border: 2px solid var(--mud-palette-primary); background: linear-gradient(135deg, rgba(25,118,210,0.06), transparent);">
+            <MudStack Spacing="3" AlignItems="AlignItems.Center">
+                <MudIcon Icon="@Icons.Material.Filled.RocketLaunch" Color="Color.Primary" Style="font-size: 3rem;" />
+                <MudText Typo="Typo.h5" Style="font-weight: 700;">Ready to Try It Yourself?</MudText>
+                <MudText Typo="Typo.body1" Color="Color.Secondary" Style="max-width: 500px;">
+                    Create a free account and get hands-on with all these features. Your chart of accounts is set up automatically.
+                </MudText>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="/register"
+                           StartIcon="@Icons.Material.Filled.PersonAdd" Size="Size.Large"
+                           Style="border-radius: 12px; text-transform: none; font-weight: 700;">
+                    Sign Up Free
+                </MudButton>
+            </MudStack>
+        </MudPaper>
+    }
+</MudStack>
+
+@code {
+    private const string _sampleCompanyName = "Sweet Crumbs Bakery";
+    private bool _seeding;
+    private string? _sampleLoadStatus;
+    private List<TutorialStep> _steps = [];
+    private const int TotalSteps = 11;
+    private bool _isAuthenticated;
+
+    private int _completedSteps => _steps.Count(s => s.Completed);
+    private double _progressPercent => TotalSteps > 0 ? (_completedSteps * 100.0 / TotalSteps) : 0;
+    private bool _allComplete => _completedSteps >= TotalSteps;
+
+    protected override async Task OnInitializedAsync()
+    {
+        InitSteps();
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        _isAuthenticated = authState.User.Identity?.IsAuthenticated == true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                var saved = await JS.InvokeAsync<string?>("localStorage.getItem", "ledgerlite_tutorial_progress");
+                if (!string.IsNullOrEmpty(saved))
+                {
+                    var completed = saved.Split(',', StringSplitOptions.RemoveEmptyEntries);
+                    foreach (var step in _steps)
+                        step.Completed = completed.Contains(step.Number.ToString());
+                    StateHasChanged();
+                }
+            }
+            catch { /* localStorage unavailable during prerender */ }
+        }
+    }
+
+    private async Task OnStepChecked(TutorialStep step, bool value)
+    {
+        step.Completed = value;
+        StateHasChanged();
+        try
+        {
+            var progress = string.Join(",", _steps.Where(s => s.Completed).Select(s => s.Number));
+            await JS.InvokeVoidAsync("localStorage.setItem", "ledgerlite_tutorial_progress", progress);
+        }
+        catch { /* ignore */ }
+    }
+
+    private void InitSteps()
+    {
+        _steps =
+        [
+            new TutorialStep(1, "Explore Your Chart of Accounts",
+                "Think of the Chart of Accounts as labeled folders for your money. Every dollar gets filed into one of five categories: Assets (what you own), Liabilities (what you owe), Equity (owner's stake), Revenue (what you earn), and Expenses (what you spend).",
+                "Sweet Crumbs Bakery has been set up with 30+ standard accounts. For example, account 1010 'Checking Account' is an Asset — it tracks your bank balance.",
+                "Notice how accounts are grouped by type and color-coded. Green = Assets, Red = Liabilities, Blue = Equity, Teal = Revenue, Orange = Expenses.",
+                "/chart-of-accounts"),
+
+            new TutorialStep(2, "Understand Journal Entries",
+                "Every financial transaction is recorded as a Journal Entry with at least two lines. One line is a 'debit' and another is a 'credit.' They must always be equal — this is called double-entry bookkeeping. Think of it as: money never appears from nothing; it always moves from one place to another.",
+                "When Sweet Crumbs paid $1,200 rent, the system recorded: Debit 'Rent Expense' $1,200 (expense goes up), Credit 'Checking Account' $1,200 (cash goes down).",
+                "Look for JE-00011 — the rent payment. Click it to see how debits and credits balance.",
+                "/journal-entries"),
+
+            new TutorialStep(3, "Meet Your Customers",
+                "Customers are the people or businesses that buy from you. Tracking them lets you see who owes you money and manage payment terms (how long they have to pay).",
+                "Sweet Crumbs has three customers: Sunrise Cafe (pays in 30 days), Emily's Wedding Planning (15 days), and Downtown Farmers Market (pays immediately).",
+                "Notice the 'Outstanding Balance' column — it shows how much each customer still owes you.",
+                "/customers"),
+
+            new TutorialStep(4, "Create an Invoice",
+                "An invoice is a formal bill you send to a customer saying 'you owe me this much.' When you create one, the system automatically records that someone owes you money (Accounts Receivable goes up) and that you've earned income (Revenue goes up).",
+                "INV-00002 to Emily's Wedding Planning for $850 is still unpaid. The system created a journal entry: Debit Accounts Receivable $850, Credit Sales Revenue $850.",
+                "Look at the different statuses: Draft (not yet sent), Sent (waiting for payment), Paid (money received). Try opening INV-00004 — it's a draft you could edit and send.",
+                "/invoices"),
+
+            new TutorialStep(5, "Record a Payment",
+                "When a customer pays their invoice, you 'record a payment.' This decreases what they owe you (Accounts Receivable goes down) and increases your cash (Cash goes up).",
+                "Sunrise Cafe paid $375 for INV-00001. The system automatically recorded: Debit Cash $375, Credit Accounts Receivable $375.",
+                "Open INV-00001 (Sunrise Cafe) to see it's marked as Paid. Try clicking 'Record Payment' on INV-00002 (Emily's wedding cake) to practice.",
+                "/invoices"),
+
+            new TutorialStep(6, "Manage Your Vendors",
+                "Vendors are the opposite of customers — they're the people and companies YOU buy from. Your bakery buys flour, dairy, and pays for utilities.",
+                "Sweet Crumbs buys from Golden Grain Flour Co. (30-day terms), Dairy Fresh Supplies (15-day terms), and City Utilities (pay immediately).",
+                "Check the outstanding balances — Dairy Fresh shows $185 owed because that bill hasn't been paid yet.",
+                "/vendors"),
+
+            new TutorialStep(7, "Record a Bill",
+                "A bill is the opposite of an invoice — it's someone else billing YOU. When you record a bill, your expenses go up and your 'Accounts Payable' (what you owe) goes up.",
+                "BILL-00002 from Dairy Fresh for $185 in butter, cream, and eggs was recorded as: Debit Cost of Goods Sold $185, Credit Accounts Payable $185.",
+                "Notice BILL-00002 is 'Received' but unpaid. Try creating a new bill to see how it works.",
+                "/bills"),
+
+            new TutorialStep(8, "Pay a Bill",
+                "When you pay a vendor's bill, your Accounts Payable goes down (you no longer owe them) and your Cash goes down (money left your bank).",
+                "Sweet Crumbs paid Golden Grain $340 for flour. The system recorded: Debit Accounts Payable $340 (debt cleared), Credit Cash $340 (money paid out).",
+                "Open BILL-00001 to see the payment recorded. Try paying BILL-00002 (Dairy Fresh) to practice.",
+                "/bills"),
+
+            new TutorialStep(9, "Run a Profit & Loss Report",
+                "The Profit & Loss report (also called Income Statement) answers the big question: 'Did my bakery make money or lose money this month?' It's simple: Revenue minus Expenses equals your Net Profit or Loss.",
+                "Sweet Crumbs earned $1,445 in sales revenue but spent money on ingredients ($525), rent ($1,200), utilities ($210), and depreciation ($150). The P&L shows the complete picture.",
+                "Set the date range to cover the last 60 days to see all the sample transactions. Revenue should be at the top, expenses below, and net income at the bottom.",
+                "/reports/profit-loss"),
+
+            new TutorialStep(10, "Check Your Balance Sheet",
+                "The Balance Sheet shows what your business is worth RIGHT NOW. It follows the golden equation: Assets = Liabilities + Equity. If this equation doesn't balance, something went wrong.",
+                "Sweet Crumbs' balance sheet shows: Cash in the bank (Asset), money customers owe (Accounts Receivable), money owed to vendors (Accounts Payable), and the owner's equity.",
+                "The total Assets should equal Liabilities plus Equity. The system verifies this for you and shows a green checkmark when it balances.",
+                "/reports/balance-sheet"),
+
+            new TutorialStep(11, "Explore the General Ledger",
+                "The General Ledger is like a detailed diary for any single account. Pick an account, and you'll see every transaction that affected it, with a running balance showing how it changed over time.",
+                "Try looking at the 'Checking Account' (1010) ledger. You'll see every payment in and out — customer payments coming in, rent and bills going out.",
+                "Select 'Checking Account' and set a wide date range. Follow the running balance to see how cash flows in and out of the business.",
+                "/general-ledger")
+        ];
+    }
+
+    private async Task LoadSampleCompanyAsync()
+    {
+        _seeding = true;
+        _sampleLoadStatus = null;
+        StateHasChanged();
+
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            var tenant = await db.Tenants
+                .FirstOrDefaultAsync(t => t.CompanyName == _sampleCompanyName);
+
+            if (tenant is null)
+            {
+                tenant = await TenantService.CreateTenantAsync(_sampleCompanyName);
+            }
+
+            TenantService.SetCurrentTenantId(tenant.Id);
+
+            var seeded = await SampleCompanySeeder.SeedSampleCompanyAsync(db, tenant.Id);
+
+            _sampleLoadStatus = seeded ? "success" : "already";
+            Snackbar.Add(seeded ? "Sample company loaded successfully!" : "Sample company was already loaded.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to load sample company: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _seeding = false;
+            StateHasChanged();
+        }
+    }
+
+    private static string GetStepBorderStyle(int stepNumber)
+    {
+        var color = stepNumber switch
+        {
+            1 => "var(--mud-palette-success)",
+            2 => "var(--mud-palette-error)",
+            3 => "var(--mud-palette-info)",
+            4 => "var(--mud-palette-tertiary)",
+            5 => "var(--mud-palette-secondary)",
+            6 => "var(--mud-palette-info)",
+            7 => "var(--mud-palette-warning)",
+            8 => "var(--mud-palette-warning)",
+            9 => "var(--mud-palette-tertiary)",
+            10 => "var(--mud-palette-primary)",
+            11 => "var(--mud-palette-success)",
+            _ => "var(--mud-palette-divider)"
+        };
+        return $"border-left: 4px solid {color};";
+    }
+
+    private static Color GetStepColor(int stepNumber) => stepNumber switch
+    {
+        1 => Color.Success,
+        2 => Color.Error,
+        3 => Color.Info,
+        4 => Color.Tertiary,
+        5 => Color.Secondary,
+        6 => Color.Info,
+        7 => Color.Warning,
+        8 => Color.Warning,
+        9 => Color.Tertiary,
+        10 => Color.Primary,
+        11 => Color.Success,
+        _ => Color.Default
+    };
+
+    private sealed class TutorialStep(int number, string title, string concept, string behindTheScenes, string whatToLookFor, string tryItLink)
+    {
+        public int Number { get; } = number;
+        public string Title { get; } = title;
+        public string Concept { get; } = concept;
+        public string BehindTheScenes { get; } = behindTheScenes;
+        public string WhatToLookFor { get; } = whatToLookFor;
+        public string TryItLink { get; } = tryItLink;
+        public bool Completed { get; set; }
+    }
+}

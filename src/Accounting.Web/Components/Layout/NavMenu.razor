@@ -1,0 +1,28 @@
+<MudNavMenu Class="ll-nav">
+    <MudNavLink Href="/dashboard" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">Dashboard</MudNavLink>
+    <MudNavLink Href="/getting-started" Icon="@Icons.Material.Filled.School" Class="ll-chip-soft">
+        Getting Started
+    </MudNavLink>
+
+    <MudNavGroup Title="Accounting" Icon="@Icons.Material.Filled.AccountBalance" Expanded="true">
+        <MudNavLink Href="/chart-of-accounts" Icon="@Icons.Material.Filled.AccountTree">Chart of Accounts</MudNavLink>
+        <MudNavLink Href="/journal-entries" Icon="@Icons.Material.Filled.BookOnline">Journal Entries</MudNavLink>
+        <MudNavLink Href="/general-ledger" Icon="@Icons.Material.Filled.MenuBook">General Ledger</MudNavLink>
+    </MudNavGroup>
+
+    <MudNavGroup Title="Sales" Icon="@Icons.Material.Filled.PointOfSale">
+        <MudNavLink Href="/customers" Icon="@Icons.Material.Filled.People">Customers</MudNavLink>
+        <MudNavLink Href="/invoices" Icon="@Icons.Material.Filled.Receipt">Invoices</MudNavLink>
+    </MudNavGroup>
+
+    <MudNavGroup Title="Purchases" Icon="@Icons.Material.Filled.ShoppingCart">
+        <MudNavLink Href="/vendors" Icon="@Icons.Material.Filled.Store">Vendors</MudNavLink>
+        <MudNavLink Href="/bills" Icon="@Icons.Material.Filled.Description">Bills</MudNavLink>
+    </MudNavGroup>
+
+    <MudNavGroup Title="Reports" Icon="@Icons.Material.Filled.Assessment">
+        <MudNavLink Href="/reports/profit-loss" Icon="@Icons.Material.Filled.TrendingUp">Profit &amp; Loss</MudNavLink>
+        <MudNavLink Href="/reports/balance-sheet" Icon="@Icons.Material.Filled.BarChart">Balance Sheet</MudNavLink>
+    </MudNavGroup>
+</MudNavMenu>
+
