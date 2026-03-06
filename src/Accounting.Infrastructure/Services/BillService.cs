@@ -50,9 +50,41 @@ public class BillService : IBillService
 
     public async Task<BillDto> CreateBillAsync(CreateBillDto dto, CancellationToken ct = default)
     {
+        var billDate = DateTimeUtcHelper.EnsureUtc(dto.BillDate);
+        var dueDate = DateTimeUtcHelper.EnsureUtc(dto.DueDate);
+
+        if (dueDate < billDate)
+            throw new InvalidOperationException("Due date must be on or after bill date.");
+        if (dto.TaxRate < 0 || dto.TaxRate > 100)
+            throw new InvalidOperationException("Tax rate must be between 0 and 100.");
+        if (dto.Lines is null || dto.Lines.Count == 0)
+            throw new InvalidOperationException("Bill must include at least one line item.");
+
+        if (dto.Lines.Any(l => string.IsNullOrWhiteSpace(l.Description)))
+            throw new InvalidOperationException("Each bill line must have a description.");
+        if (dto.Lines.Any(l => l.Quantity <= 0))
+            throw new InvalidOperationException("Bill line quantity must be greater than zero.");
+        if (dto.Lines.Any(l => l.UnitPrice < 0))
+            throw new InvalidOperationException("Bill line unit price cannot be negative.");
+
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var vendor = await db.Vendors.FindAsync([dto.VendorId], ct)
             ?? throw new KeyNotFoundException($"Vendor with id {dto.VendorId} not found.");
+
+        var selectedAccountIds = dto.Lines
+            .Where(l => l.AccountId.HasValue)
+            .Select(l => l.AccountId!.Value)
+            .Distinct()
+            .ToList();
+        if (selectedAccountIds.Count > 0)
+        {
+            var validAccountIds = await db.Accounts
+                .Where(a => selectedAccountIds.Contains(a.Id))
+                .Select(a => a.Id)
+                .ToListAsync(ct);
+            if (selectedAccountIds.Except(validAccountIds).Any())
+                throw new InvalidOperationException("One or more bill line accounts are invalid for this company.");
+        }
 
         var billNumber = await GetNextBillNumberAsync(db, ct);
 
@@ -73,8 +105,8 @@ public class BillService : IBillService
         {
             BillNumber = billNumber,
             VendorId = dto.VendorId,
-            BillDate = dto.BillDate,
-            DueDate = dto.DueDate,
+            BillDate = billDate,
+            DueDate = dueDate,
             SubTotal = subTotal,
             TaxRate = dto.TaxRate,
             TaxAmount = taxAmount,
@@ -120,6 +152,8 @@ public class BillService : IBillService
 
     public async Task RecordPaymentAsync(int billId, decimal amount, PaymentMethod method, DateTime paymentDate, CancellationToken ct = default)
     {
+        paymentDate = DateTimeUtcHelper.EnsureUtc(paymentDate);
+
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var bill = await db.Bills
             .Include(b => b.JournalEntry)

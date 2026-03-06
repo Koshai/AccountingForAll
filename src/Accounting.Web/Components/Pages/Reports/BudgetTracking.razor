@@ -1,0 +1,229 @@
+@page "/reports/budget-tracking"
+@rendermode InteractiveServer
+
+@using Accounting.Application.DTOs
+@using Accounting.Application.Interfaces
+@using Accounting.Domain.Enums
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+
+@attribute [Authorize]
+
+@inject IChartOfAccountsService AccountService
+@inject IBudgetService BudgetService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject ISnackbar Snackbar
+
+<PageTitle>Budget Tracking - LedgerLite</PageTitle>
+
+<MudStack Spacing="4">
+    <MudStack Spacing="0">
+        <MudText Typo="Typo.h5" Class="fw-bold">Budget Tracking</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">
+            Plan revenue/expenses and compare actual results against budget.
+        </MudText>
+    </MudStack>
+
+    <MudPaper Elevation="0" Class="pa-4 ll-bento-card">
+        <MudText Typo="Typo.h6" Class="mb-3">Create or Update Budget</MudText>
+        <MudGrid>
+            <MudItem xs="12" md="4">
+                <MudSelect T="int?"
+                           Label="Account (Revenue/Expense)"
+                           @bind-Value="_formAccountId"
+                           Required="true"
+                           RequiredError="Account is required"
+                           Variant="Variant.Outlined">
+                    <MudSelectItem T="int?" Value="null">-- Select account --</MudSelectItem>
+                    @foreach (var a in _budgetAccounts)
+                    {
+                        <MudSelectItem T="int?" Value="@((int?)a.Id)">@($"{a.AccountNumber} - {a.Name}")</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" sm="6" md="2">
+                <MudDatePicker Label="Period Start"
+                               @bind-Date="_formStart"
+                               Required="true"
+                               RequiredError="Start date is required"
+                               DateFormat="MM/dd/yyyy"
+                               Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" sm="6" md="2">
+                <MudDatePicker Label="Period End"
+                               @bind-Date="_formEnd"
+                               Required="true"
+                               RequiredError="End date is required"
+                               DateFormat="MM/dd/yyyy"
+                               Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" md="2">
+                <MudNumericField T="decimal"
+                                 Label="Budget Amount"
+                                 @bind-Value="_formAmount"
+                                 Min="0"
+                                 Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" md="2">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           FullWidth="true"
+                           Disabled="@_saving"
+                           OnClick="SaveBudgetAsync">
+                    Save Budget
+                </MudButton>
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField T="string"
+                              Label="Notes (optional)"
+                              @bind-Value="_formNotes"
+                              Variant="Variant.Outlined" />
+            </MudItem>
+        </MudGrid>
+        @if (!IsFormPeriodValid)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                Period end must be on or after period start.
+            </MudAlert>
+        }
+    </MudPaper>
+
+    <MudPaper Elevation="0" Class="pa-4 ll-bento-card">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-3">
+            <MudText Typo="Typo.h6">Budget vs Actual</MudText>
+            <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center">
+                <MudDatePicker Label="From" @bind-Date="_filterFrom" DateFormat="MM/dd/yyyy" Variant="Variant.Outlined" />
+                <MudDatePicker Label="To" @bind-Date="_filterTo" DateFormat="MM/dd/yyyy" Variant="Variant.Outlined" />
+                <MudButton Variant="Variant.Outlined" OnClick="LoadAsync">Refresh</MudButton>
+            </MudStack>
+        </MudStack>
+
+        <MudTable Items="_varianceRows" Dense="true" Hover="true" Loading="_loading">
+            <HeaderContent>
+                <MudTh>Account</MudTh>
+                <MudTh style="text-align:right">Budget</MudTh>
+                <MudTh style="text-align:right">Actual</MudTh>
+                <MudTh style="text-align:right">Variance</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@($"{context.AccountNumber} - {context.AccountName}")</MudTd>
+                <MudTd style="text-align:right">@context.BudgetAmount.ToString("C")</MudTd>
+                <MudTd style="text-align:right">@context.ActualAmount.ToString("C")</MudTd>
+                <MudTd style="text-align:right">
+                    <MudText Typo="Typo.body2" Color="@(context.Variance >= 0 ? Color.Warning : Color.Success)">
+                        @context.Variance.ToString("C")
+                    </MudText>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                    No budgets in the selected period yet.
+                </MudText>
+            </NoRecordsContent>
+        </MudTable>
+    </MudPaper>
+</MudStack>
+
+@code {
+    private List<AccountDto> _budgetAccounts = [];
+    private List<BudgetVarianceDto> _varianceRows = [];
+    private int? _formAccountId;
+    private DateTime? _formStart = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime? _formEnd = new(DateTime.Today.Year, DateTime.Today.Month, DateTime.DaysInMonth(DateTime.Today.Year, DateTime.Today.Month));
+    private decimal _formAmount;
+    private string? _formNotes;
+
+    private DateTime? _filterFrom = new(DateTime.Today.Year, 1, 1);
+    private DateTime? _filterTo = new(DateTime.Today.Year, 12, 31);
+    private bool _loading;
+    private bool _saving;
+    private bool IsFormPeriodValid => !_formStart.HasValue || !_formEnd.HasValue || _formEnd.Value.Date >= _formStart.Value.Date;
+    private bool IsFilterPeriodValid => !_filterFrom.HasValue || !_filterTo.HasValue || _filterTo.Value.Date >= _filterFrom.Value.Date;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAccountsAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAccountsAsync()
+    {
+        _budgetAccounts = (await AccountService.GetAllAccountsAsync())
+            .Where(a => a.IsActive && (a.AccountType == AccountType.Expense || a.AccountType == AccountType.Revenue))
+            .OrderBy(a => a.AccountNumber)
+            .ToList();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (!_filterFrom.HasValue || !_filterTo.HasValue)
+            return;
+        if (!IsFilterPeriodValid)
+        {
+            Snackbar.Add("Filter 'To' date must be on or after 'From' date.", Severity.Warning);
+            return;
+        }
+
+        _loading = true;
+        try
+        {
+            _varianceRows = await BudgetService.GetBudgetVarianceAsync(_filterFrom.Value, _filterTo.Value);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForLoad(ex, "Budget variance"), Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SaveBudgetAsync()
+    {
+        if (!_formAccountId.HasValue || !_formStart.HasValue || !_formEnd.HasValue)
+        {
+            Snackbar.Add("Please select account and period.", Severity.Warning);
+            return;
+        }
+        if (!IsFormPeriodValid)
+        {
+            Snackbar.Add("Budget period end must be on or after period start.", Severity.Warning);
+            return;
+        }
+        if (_formAmount < 0)
+        {
+            Snackbar.Add("Budget amount cannot be negative.", Severity.Warning);
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var userName = authState.User.Identity?.Name ?? "system";
+
+            await BudgetService.UpsertBudgetAsync(new CreateBudgetDto
+            {
+                AccountId = _formAccountId.Value,
+                PeriodStart = _formStart.Value,
+                PeriodEnd = _formEnd.Value,
+                Amount = _formAmount,
+                Notes = _formNotes
+            }, userName);
+
+            Snackbar.Add("Budget saved.", Severity.Success);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForSave(ex, "Budget"), Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

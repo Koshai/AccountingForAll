@@ -1,0 +1,507 @@
+@page "/recurring"
+@rendermode InteractiveServer
+
+@using Accounting.Application.DTOs
+@using Accounting.Application.Interfaces
+@using Accounting.Domain.Enums
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+
+@attribute [Authorize]
+
+@inject IRecurringTransactionService RecurringService
+@inject IChartOfAccountsService AccountService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject ISnackbar Snackbar
+
+<PageTitle>Recurring Transactions - LedgerLite</PageTitle>
+
+<MudStack Spacing="4">
+    <MudStack Spacing="0">
+        <MudText Typo="Typo.h5" Class="fw-bold">Recurring Transactions</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">
+            Automate recurring journal entries like rent, payroll accruals, and monthly adjustments.
+        </MudText>
+    </MudStack>
+
+    <MudPaper Elevation="0" Class="pa-3 ll-bento-card">
+        <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
+            <MudText Typo="Typo.subtitle2" Color="Color.Secondary">Recurring Runner Status</MudText>
+            <MudStack Row="true" Spacing="3">
+                <MudText Typo="Typo.body2">
+                    Last check:
+                    @(_runnerStatus.LastCheckedAt.HasValue
+                        ? _runnerStatus.LastCheckedAt.Value.ToLocalTime().ToString("MMM d, yyyy h:mm:ss tt")
+                        : "Not checked yet")
+                </MudText>
+                <MudText Typo="Typo.body2">Processed last pass: @_runnerStatus.LastProcessedCount</MudText>
+            </MudStack>
+        </MudStack>
+    </MudPaper>
+
+    <MudPaper Elevation="0" Class="pa-4 ll-bento-card">
+        <MudText Typo="Typo.h6" Class="mb-3">Create Recurring Journal Template</MudText>
+
+        <MudGrid>
+            <MudItem xs="12" md="5">
+                <MudStack Spacing="2">
+                    <MudTextField @bind-Value="_form.Name"
+                                  Label="Template Name"
+                                  Placeholder="Monthly Shop Rent"
+                                  Variant="Variant.Outlined"
+                                  Required="true" />
+
+                    <MudTextField @bind-Value="_form.Description"
+                                  Label="Description"
+                                  Placeholder="Monthly office rent"
+                                  Variant="Variant.Outlined" />
+
+                    <MudTextField @bind-Value="_form.Reference"
+                                  Label="Reference"
+                                  Placeholder="RENT"
+                                  Variant="Variant.Outlined" />
+                </MudStack>
+            </MudItem>
+
+            <MudItem xs="12" md="3">
+                <MudStack Spacing="2">
+                    <MudSelect T="RecurringFrequency"
+                               @bind-Value="_form.Frequency"
+                               Label="Frequency"
+                               Variant="Variant.Outlined">
+                        @foreach (var option in _frequencyOptions)
+                        {
+                            <MudSelectItem T="RecurringFrequency" Value="@option">@option.ToString()</MudSelectItem>
+                        }
+                    </MudSelect>
+
+                    <MudDatePicker Label="Start Date"
+                                   @bind-Date="_form.StartDate"
+                                   Required="true"
+                                   RequiredError="Start date is required"
+                                   DateFormat="MM/dd/yyyy"
+                                   Variant="Variant.Outlined" />
+
+                    <MudDatePicker Label="End Date (optional)"
+                                   @bind-Date="_form.EndDate"
+                                   DateFormat="MM/dd/yyyy"
+                                   Variant="Variant.Outlined"
+                                   Clearable="true" />
+                </MudStack>
+            </MudItem>
+
+            <MudItem xs="12" md="4">
+                <MudStack Spacing="2">
+                    <MudSwitch T="bool"
+                               @bind-Value="_form.AutoPost"
+                               Label="Auto-post generated entries" />
+
+                    <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
+                        The scheduler checks every 5 minutes and creates entries when templates become due.
+                    </MudAlert>
+                    <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Text">
+                        Normal balance guidance: Assets/Expenses are usually debits. Liabilities/Equity/Revenue are usually credits.
+                    </MudAlert>
+                </MudStack>
+            </MudItem>
+        </MudGrid>
+
+        <MudDivider Class="my-4" />
+
+        <MudText Typo="Typo.subtitle1" Class="mb-2">Journal Lines</MudText>
+        <MudTable Items="_form.Lines" Dense="true" Hover="true" Elevation="0">
+            <HeaderContent>
+                <MudTh>Account</MudTh>
+                <MudTh>Debit</MudTh>
+                <MudTh>Credit</MudTh>
+                <MudTh>Memo</MudTh>
+                <MudTh></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>
+                    <MudSelect T="int"
+                               @bind-Value="context.AccountId"
+                               Variant="Variant.Outlined"
+                               Dense="true">
+                        @foreach (var account in _accounts)
+                        {
+                            <MudSelectItem T="int" Value="@account.Id">@($"{account.AccountNumber} - {account.Name}")</MudSelectItem>
+                        }
+                    </MudSelect>
+                    @if (GetAccount(context.AccountId) is { } selectedAccount)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Normal: @GetNormalBalanceLabel(selectedAccount.AccountType)
+                        </MudText>
+                    }
+                </MudTd>
+                <MudTd>
+                    <MudNumericField T="decimal" @bind-Value="context.DebitAmount" Variant="Variant.Outlined" Min="0" />
+                </MudTd>
+                <MudTd>
+                    <MudNumericField T="decimal" @bind-Value="context.CreditAmount" Variant="Variant.Outlined" Min="0" />
+                </MudTd>
+                <MudTd>
+                    <MudTextField @bind-Value="context.Memo" Variant="Variant.Outlined" />
+                </MudTd>
+                <MudTd>
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                   Color="Color.Error"
+                                   Disabled="@(_form.Lines.Count <= 2)"
+                                   OnClick="@(() => RemoveLine(context))" />
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+
+        <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mt-3">
+            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add" OnClick="AddLine">
+                Add Line
+            </MudButton>
+            <MudStack Row="true" Spacing="2">
+                <MudText Typo="Typo.body2" Color="Color.Secondary">Debits: @_form.Lines.Sum(l => l.DebitAmount).ToString("C")</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">Credits: @_form.Lines.Sum(l => l.CreditAmount).ToString("C")</MudText>
+            </MudStack>
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       Disabled="@(_saving || !CanSaveTemplate)"
+                       OnClick="SaveTemplateAsync">
+                Save Template
+            </MudButton>
+        </MudStack>
+        @if (!IsBalanced)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                Debits and credits must be equal before you can save.
+            </MudAlert>
+        }
+        @if (!IsDateRangeValid)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                End date must be on or after start date.
+            </MudAlert>
+        }
+        @if (!_form.StartDate.HasValue)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                Start date is required.
+            </MudAlert>
+        }
+    </MudPaper>
+
+    <MudPaper Elevation="0" Class="pa-4 ll-bento-card">
+        <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
+            <MudText Typo="Typo.h6">Scheduled Templates</MudText>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" OnClick="LoadAsync">
+                Refresh
+            </MudButton>
+        </MudStack>
+
+        <MudTable Items="_templates" Dense="true" Hover="true" Loading="_loading" Elevation="0">
+            <HeaderContent>
+                <MudTh>Name</MudTh>
+                <MudTh>Frequency</MudTh>
+                <MudTh>Status</MudTh>
+                <MudTh>Next Run</MudTh>
+                <MudTh>Runs</MudTh>
+                <MudTh>Last Error</MudTh>
+                <MudTh></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.Name</MudTd>
+                <MudTd>@context.Frequency.ToString()</MudTd>
+                <MudTd>
+                    <MudChip T="string"
+                             Size="Size.Small"
+                             Variant="Variant.Filled"
+                             Color="@GetStatusColor(context.Status)">
+                        @context.Status.ToString()
+                    </MudChip>
+                </MudTd>
+                <MudTd>@context.NextRunAt.ToLocalTime().ToString("MMM d, yyyy")</MudTd>
+                <MudTd>@context.RunCount</MudTd>
+                <MudTd>
+                    @if (!string.IsNullOrWhiteSpace(context.LastError))
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Error">@context.LastError</MudText>
+                    }
+                </MudTd>
+                <MudTd>
+                    <MudStack Row="true" Spacing="1">
+                        <MudTooltip Text="Run now">
+                            <MudIconButton Icon="@Icons.Material.Filled.PlayArrow"
+                                           Size="Size.Small"
+                                           Color="Color.Success"
+                                           OnClick="@(() => RunNowAsync(context.Id))" />
+                        </MudTooltip>
+                        @if (context.Status == RecurringStatus.Active)
+                        {
+                            <MudTooltip Text="Pause">
+                                <MudIconButton Icon="@Icons.Material.Filled.Pause"
+                                               Size="Size.Small"
+                                               Color="Color.Warning"
+                                               OnClick="@(() => PauseAsync(context.Id))" />
+                            </MudTooltip>
+                        }
+                        @if (context.Status == RecurringStatus.Paused)
+                        {
+                            <MudTooltip Text="Resume">
+                                <MudIconButton Icon="@Icons.Material.Filled.PlayCircle"
+                                               Size="Size.Small"
+                                               Color="Color.Info"
+                                               OnClick="@(() => ResumeAsync(context.Id))" />
+                            </MudTooltip>
+                        }
+                        <MudTooltip Text="Delete">
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                           Size="Size.Small"
+                                           Color="Color.Error"
+                                           OnClick="@(() => DeleteAsync(context.Id))" />
+                        </MudTooltip>
+                    </MudStack>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">No recurring templates yet.</MudText>
+            </NoRecordsContent>
+        </MudTable>
+    </MudPaper>
+</MudStack>
+
+@code {
+    private readonly RecurringFrequency[] _frequencyOptions =
+    [
+        RecurringFrequency.Weekly,
+        RecurringFrequency.Monthly,
+        RecurringFrequency.Quarterly,
+        RecurringFrequency.Yearly
+    ];
+
+    private readonly TemplateForm _form = new();
+    private List<AccountDto> _accounts = [];
+    private List<RecurringTemplateDto> _templates = [];
+    private RecurringRunnerStatusDto _runnerStatus = new();
+    private bool _loading = true;
+    private bool _saving;
+    private decimal TotalDebits => _form.Lines.Sum(l => l.DebitAmount);
+    private decimal TotalCredits => _form.Lines.Sum(l => l.CreditAmount);
+    private bool IsBalanced => TotalDebits == TotalCredits;
+    private bool IsDateRangeValid => !_form.EndDate.HasValue || (_form.StartDate.HasValue && _form.EndDate.Value.Date >= _form.StartDate.Value.Date);
+    private bool HasLineErrors => _form.Lines.Any(l =>
+        l.AccountId <= 0
+        || (l.DebitAmount <= 0m && l.CreditAmount <= 0m)
+        || (l.DebitAmount > 0m && l.CreditAmount > 0m));
+    private bool CanSaveTemplate => !string.IsNullOrWhiteSpace(_form.Name)
+                                    && _form.StartDate.HasValue
+                                    && IsDateRangeValid
+                                    && _form.Lines.Count >= 2
+                                    && IsBalanced
+                                    && !HasLineErrors;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _form.Lines.Add(new TemplateLineForm());
+        _form.Lines.Add(new TemplateLineForm());
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _accounts = (await AccountService.GetAllAccountsAsync())
+                .Where(a => a.IsActive)
+                .OrderBy(a => a.AccountNumber)
+                .ToList();
+            _templates = await RecurringService.GetTemplatesAsync();
+            _runnerStatus = await RecurringService.GetRunnerStatusForCurrentTenantAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForLoad(ex, "Recurring templates"), Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void AddLine() => _form.Lines.Add(new TemplateLineForm());
+
+    private void RemoveLine(TemplateLineForm line)
+    {
+        if (_form.Lines.Count <= 2)
+            return;
+        _form.Lines.Remove(line);
+    }
+
+    private async Task SaveTemplateAsync()
+    {
+        if (_saving)
+            return;
+
+        if (!CanSaveTemplate)
+        {
+            Snackbar.Add("Please provide a name, select accounts, enter valid amounts, and ensure debits equal credits.", Severity.Warning);
+            return;
+        }
+
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var userName = authState.User.Identity?.Name ?? "system";
+
+        _saving = true;
+        try
+        {
+            var dto = new CreateRecurringTemplateDto
+            {
+                Name = _form.Name,
+                Frequency = _form.Frequency,
+                StartDate = _form.StartDate ?? DateTime.UtcNow.Date,
+                EndDate = _form.EndDate,
+                AutoPost = _form.AutoPost,
+                JournalTemplate = new RecurringJournalTemplateDto
+                {
+                    Description = _form.Description,
+                    Reference = _form.Reference,
+                    Lines = _form.Lines.Select(l => new RecurringJournalTemplateLineDto
+                    {
+                        AccountId = l.AccountId,
+                        DebitAmount = l.DebitAmount,
+                        CreditAmount = l.CreditAmount,
+                        Memo = l.Memo
+                    }).ToList()
+                }
+            };
+
+            await RecurringService.CreateJournalTemplateAsync(dto, userName);
+            Snackbar.Add("Recurring template saved.", Severity.Success);
+
+            _form.Reset();
+            _form.Lines.Add(new TemplateLineForm());
+            _form.Lines.Add(new TemplateLineForm());
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForSave(ex, "Recurring template"), Severity.Error);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task RunNowAsync(int id)
+    {
+        try
+        {
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var userName = authState.User.Identity?.Name ?? "system";
+            await RecurringService.RunNowAsync(id, userName);
+            Snackbar.Add("Recurring template executed successfully.", Severity.Success);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForAction(ex, "Run recurring template"), Severity.Error);
+        }
+    }
+
+    private async Task PauseAsync(int id)
+    {
+        try
+        {
+            await RecurringService.PauseAsync(id);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForAction(ex, "Pause recurring template"), Severity.Error);
+        }
+    }
+
+    private async Task ResumeAsync(int id)
+    {
+        try
+        {
+            await RecurringService.ResumeAsync(id);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForAction(ex, "Resume recurring template"), Severity.Error);
+        }
+    }
+
+    private async Task DeleteAsync(int id)
+    {
+        try
+        {
+            await RecurringService.DeleteAsync(id);
+            Snackbar.Add("Template deleted.", Severity.Warning);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForAction(ex, "Delete recurring template"), Severity.Error);
+        }
+    }
+
+    private static Color GetStatusColor(RecurringStatus status) => status switch
+    {
+        RecurringStatus.Active => Color.Success,
+        RecurringStatus.Paused => Color.Warning,
+        RecurringStatus.Completed => Color.Info,
+        _ => Color.Default
+    };
+
+    private AccountDto? GetAccount(int accountId) => _accounts.FirstOrDefault(a => a.Id == accountId);
+
+    private static string GetNormalBalanceLabel(AccountType accountType) => accountType switch
+    {
+        AccountType.Asset => "Debit",
+        AccountType.Expense => "Debit",
+        AccountType.Liability => "Credit",
+        AccountType.Equity => "Credit",
+        AccountType.Revenue => "Credit",
+        _ => "Debit"
+    };
+
+    private class TemplateForm
+    {
+        public string Name { get; set; } = string.Empty;
+        public string? Description { get; set; }
+        public string? Reference { get; set; }
+        public RecurringFrequency Frequency { get; set; } = RecurringFrequency.Monthly;
+        public DateTime? StartDate { get; set; } = DateTime.Today;
+        public DateTime? EndDate { get; set; }
+        public bool AutoPost { get; set; } = true;
+        public List<TemplateLineForm> Lines { get; } = [];
+
+        public void Reset()
+        {
+            Name = string.Empty;
+            Description = null;
+            Reference = null;
+            Frequency = RecurringFrequency.Monthly;
+            StartDate = DateTime.Today;
+            EndDate = null;
+            AutoPost = true;
+            Lines.Clear();
+        }
+    }
+
+    private class TemplateLineForm
+    {
+        public int AccountId { get; set; }
+        public decimal DebitAmount { get; set; }
+        public decimal CreditAmount { get; set; }
+        public string? Memo { get; set; }
+    }
+}

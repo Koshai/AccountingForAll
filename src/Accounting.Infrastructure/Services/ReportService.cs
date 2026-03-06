@@ -8,6 +8,8 @@ namespace Accounting.Infrastructure.Services;
 
 public class ReportService : IReportService
 {
+    private const string SampleEntryPrefix = "SJE-";
+    private const string SampleMarker = "[SampleData:SweetCrumbs]";
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
 
     public ReportService(IDbContextFactory<AppDbContext> dbFactory)
@@ -15,8 +17,13 @@ public class ReportService : IReportService
         _dbFactory = dbFactory;
     }
 
-    public async Task<FinancialReportDto> GetProfitAndLossAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    public async Task<FinancialReportDto> GetProfitAndLossAsync(DateTime from, DateTime to, bool includeSampleData = false, CancellationToken ct = default)
     {
+        from = DateTimeUtcHelper.EnsureUtc(from);
+        to = DateTimeUtcHelper.EnsureUtc(to);
+        if (to < from)
+            throw new InvalidOperationException("'To' date must be on or after 'from' date for Profit & Loss.");
+
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var accounts = await db.Accounts
             .Where(a => a.AccountType == AccountType.Revenue || a.AccountType == AccountType.Expense)
@@ -29,7 +36,8 @@ public class ReportService : IReportService
             .Where(l => accountIds.Contains(l.AccountId)
                 && l.JournalEntry.Status == TransactionStatus.Posted
                 && l.JournalEntry.EntryDate >= from
-                && l.JournalEntry.EntryDate <= to)
+                && l.JournalEntry.EntryDate <= to
+                && (includeSampleData || !l.JournalEntry.EntryNumber.StartsWith(SampleEntryPrefix)))
             .GroupBy(l => l.AccountId)
             .Select(g => new { AccountId = g.Key, Debits = g.Sum(l => l.DebitAmount), Credits = g.Sum(l => l.CreditAmount) })
             .ToListAsync(ct);
@@ -89,8 +97,10 @@ public class ReportService : IReportService
         };
     }
 
-    public async Task<FinancialReportDto> GetBalanceSheetAsync(DateTime asOfDate, CancellationToken ct = default)
+    public async Task<FinancialReportDto> GetBalanceSheetAsync(DateTime asOfDate, bool includeSampleData = false, CancellationToken ct = default)
     {
+        asOfDate = DateTimeUtcHelper.EnsureUtc(asOfDate);
+
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var accounts = await db.Accounts
             .Where(a => a.AccountType == AccountType.Asset
@@ -104,14 +114,15 @@ public class ReportService : IReportService
         var lineTotals = await db.JournalEntryLines
             .Where(l => accountIds.Contains(l.AccountId)
                 && l.JournalEntry.Status == TransactionStatus.Posted
-                && l.JournalEntry.EntryDate <= asOfDate)
+                && l.JournalEntry.EntryDate <= asOfDate
+                && (includeSampleData || !l.JournalEntry.EntryNumber.StartsWith(SampleEntryPrefix)))
             .GroupBy(l => l.AccountId)
             .Select(g => new { AccountId = g.Key, Debits = g.Sum(l => l.DebitAmount), Credits = g.Sum(l => l.CreditAmount) })
             .ToListAsync(ct);
 
         var totalsByAccount = lineTotals.ToDictionary(x => x.AccountId, x => (x.Debits, x.Credits));
 
-        var retainedEarnings = await CalculateRetainedEarningsAsync(db, asOfDate, ct);
+        var retainedEarnings = await CalculateRetainedEarningsAsync(db, asOfDate, includeSampleData, ct);
 
         var assetLines = new List<ReportLineDto>();
         var liabilityLines = new List<ReportLineDto>();
@@ -167,8 +178,15 @@ public class ReportService : IReportService
         };
     }
 
-    public async Task<GeneralLedgerDto> GetGeneralLedgerAsync(int accountId, DateTime from, DateTime to, CancellationToken ct = default)
+    public async Task<GeneralLedgerDto> GetGeneralLedgerAsync(int accountId, DateTime from, DateTime to, bool includeSampleData = false, CancellationToken ct = default)
     {
+        if (accountId <= 0)
+            throw new InvalidOperationException("A valid account must be selected.");
+        from = DateTimeUtcHelper.EnsureUtc(from);
+        to = DateTimeUtcHelper.EnsureUtc(to);
+        if (to < from)
+            throw new InvalidOperationException("'To' date must be on or after 'from' date for General Ledger.");
+
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var account = await db.Accounts.FindAsync([accountId], ct)
             ?? throw new KeyNotFoundException($"Account with id {accountId} not found.");
@@ -176,7 +194,8 @@ public class ReportService : IReportService
         var openingBalanceTotals = await db.JournalEntryLines
             .Where(l => l.AccountId == accountId
                 && l.JournalEntry.Status == TransactionStatus.Posted
-                && l.JournalEntry.EntryDate < from)
+                && l.JournalEntry.EntryDate < from
+                && (includeSampleData || !l.JournalEntry.EntryNumber.StartsWith(SampleEntryPrefix)))
             .GroupBy(_ => 1)
             .Select(g => new { Debits = g.Sum(l => l.DebitAmount), Credits = g.Sum(l => l.CreditAmount) })
             .FirstOrDefaultAsync(ct);
@@ -192,7 +211,8 @@ public class ReportService : IReportService
             .Where(l => l.AccountId == accountId
                 && l.JournalEntry.Status == TransactionStatus.Posted
                 && l.JournalEntry.EntryDate >= from
-                && l.JournalEntry.EntryDate <= to)
+                && l.JournalEntry.EntryDate <= to
+                && (includeSampleData || !l.JournalEntry.EntryNumber.StartsWith(SampleEntryPrefix)))
             .OrderBy(l => l.JournalEntry.EntryDate)
             .ThenBy(l => l.JournalEntry.Id)
             .ToListAsync(ct);
@@ -230,7 +250,74 @@ public class ReportService : IReportService
         };
     }
 
-    public async Task<DashboardDto> GetDashboardAsync(CancellationToken ct = default)
+    public async Task<TaxReportDto> GetTaxReportAsync(DateTime from, DateTime to, bool includeSampleData = false, CancellationToken ct = default)
+    {
+        from = DateTimeUtcHelper.EnsureUtc(from);
+        to = DateTimeUtcHelper.EnsureUtc(to);
+        if (to < from)
+            throw new InvalidOperationException("'To' date must be on or after 'from' date for Tax Reporting.");
+
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+
+        var invoices = await db.Invoices
+            .Where(i => i.IssueDate >= from
+                        && i.IssueDate <= to
+                        && i.Status != InvoiceStatus.Voided
+                        && (includeSampleData || !(i.Notes ?? string.Empty).Contains(SampleMarker)))
+            .Select(i => new
+            {
+                i.IssueDate,
+                i.SubTotal,
+                i.TaxAmount
+            })
+            .ToListAsync(ct);
+
+        var bills = await db.Bills
+            .Where(b => b.BillDate >= from
+                        && b.BillDate <= to
+                        && b.Status != BillStatus.Voided
+                        && (includeSampleData || !(b.Notes ?? string.Empty).Contains(SampleMarker)))
+            .Select(b => new
+            {
+                b.BillDate,
+                b.SubTotal,
+                b.TaxAmount
+            })
+            .ToListAsync(ct);
+
+        var monthStart = new DateTime(from.Year, from.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var monthEnd = new DateTime(to.Year, to.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        var monthly = new List<TaxReportMonthDto>();
+        for (var cursor = monthStart; cursor <= monthEnd; cursor = cursor.AddMonths(1))
+        {
+            var next = cursor.AddMonths(1);
+            var invoiceMonth = invoices.Where(i => i.IssueDate >= cursor && i.IssueDate < next).ToList();
+            var billMonth = bills.Where(b => b.BillDate >= cursor && b.BillDate < next).ToList();
+
+            monthly.Add(new TaxReportMonthDto
+            {
+                Month = cursor.ToString("MMM yyyy"),
+                TaxableSales = invoiceMonth.Sum(i => i.SubTotal),
+                SalesTaxCollected = invoiceMonth.Sum(i => i.TaxAmount),
+                TaxablePurchases = billMonth.Sum(b => b.SubTotal),
+                PurchaseTaxPaid = billMonth.Sum(b => b.TaxAmount)
+            });
+        }
+
+        return new TaxReportDto
+        {
+            FromDate = from,
+            ToDate = to,
+            TaxableSales = invoices.Sum(i => i.SubTotal),
+            SalesTaxCollected = invoices.Sum(i => i.TaxAmount),
+            TaxablePurchases = bills.Sum(b => b.SubTotal),
+            PurchaseTaxPaid = bills.Sum(b => b.TaxAmount),
+            MonthlyBreakdown = monthly
+        };
+    }
+
+    public async Task<DashboardDto> GetDashboardAsync(bool includeSampleData = false, CancellationToken ct = default)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var now = DateTime.UtcNow;
@@ -252,23 +339,26 @@ public class ReportService : IReportService
             .Select(a => a.Id)
             .ToListAsync(ct);
 
-        var totalCash = await CalculateAccountGroupBalanceAsync(db, cashAccountIds, true, null, ct);
-        var totalReceivables = await CalculateAccountGroupBalanceAsync(db, arAccountIds, true, null, ct);
-        var totalPayables = await CalculateAccountGroupBalanceAsync(db, apAccountIds, false, null, ct);
-        var netIncome = await CalculateNetIncomeAsync(db, startOfYear, now, ct);
+        var totalCash = await CalculateAccountGroupBalanceAsync(db, cashAccountIds, true, null, includeSampleData, ct);
+        var totalReceivables = await CalculateAccountGroupBalanceAsync(db, arAccountIds, true, null, includeSampleData, ct);
+        var totalPayables = await CalculateAccountGroupBalanceAsync(db, apAccountIds, false, null, includeSampleData, ct);
+        var netIncome = await CalculateNetIncomeAsync(db, startOfYear, now, includeSampleData, ct);
 
         var overdueInvoiceCount = await db.Invoices
             .CountAsync(i => i.DueDate < now
                 && i.Status != InvoiceStatus.Paid
-                && i.Status != InvoiceStatus.Voided, ct);
+                && i.Status != InvoiceStatus.Voided
+                && (includeSampleData || !(i.Notes ?? string.Empty).Contains(SampleMarker)), ct);
 
         var overdueBillCount = await db.Bills
             .CountAsync(b => b.DueDate < now
                 && b.Status != BillStatus.Paid
-                && b.Status != BillStatus.Voided, ct);
+                && b.Status != BillStatus.Voided
+                && (includeSampleData || !(b.Notes ?? string.Empty).Contains(SampleMarker)), ct);
 
         var recentEntries = await db.JournalEntries
             .Where(j => j.Status == TransactionStatus.Posted)
+            .Where(j => includeSampleData || !j.EntryNumber.StartsWith(SampleEntryPrefix))
             .OrderByDescending(j => j.EntryDate)
             .ThenByDescending(j => j.Id)
             .Take(10)
@@ -281,7 +371,7 @@ public class ReportService : IReportService
             })
             .ToListAsync(ct);
 
-        var monthlyTrend = await GetMonthlyTrendAsync(db, 12, ct);
+        var monthlyTrend = await GetMonthlyTrendAsync(db, 12, includeSampleData, ct);
 
         return new DashboardDto
         {
@@ -296,7 +386,7 @@ public class ReportService : IReportService
         };
     }
 
-    private async Task<decimal> CalculateRetainedEarningsAsync(AppDbContext db, DateTime asOfDate, CancellationToken ct)
+    private async Task<decimal> CalculateRetainedEarningsAsync(AppDbContext db, DateTime asOfDate, bool includeSampleData, CancellationToken ct)
     {
         var revenueAndExpenseIds = await db.Accounts
             .Where(a => a.AccountType == AccountType.Revenue || a.AccountType == AccountType.Expense)
@@ -311,7 +401,8 @@ public class ReportService : IReportService
         var lineTotals = await db.JournalEntryLines
             .Where(l => ids.Contains(l.AccountId)
                 && l.JournalEntry.Status == TransactionStatus.Posted
-                && l.JournalEntry.EntryDate <= asOfDate)
+                && l.JournalEntry.EntryDate <= asOfDate
+                && (includeSampleData || !l.JournalEntry.EntryNumber.StartsWith(SampleEntryPrefix)))
             .GroupBy(l => l.AccountId)
             .Select(g => new { AccountId = g.Key, Debits = g.Sum(l => l.DebitAmount), Credits = g.Sum(l => l.CreditAmount) })
             .ToListAsync(ct);
@@ -336,6 +427,7 @@ public class ReportService : IReportService
         List<int> accountIds,
         bool increasedByDebit,
         DateTime? asOfDate,
+        bool includeSampleData,
         CancellationToken ct)
     {
         if (!accountIds.Any()) return 0m;
@@ -345,7 +437,9 @@ public class ReportService : IReportService
             .SumAsync(a => a.OpeningBalance, ct);
 
         var query = db.JournalEntryLines
-            .Where(l => accountIds.Contains(l.AccountId) && l.JournalEntry.Status == TransactionStatus.Posted);
+            .Where(l => accountIds.Contains(l.AccountId)
+                        && l.JournalEntry.Status == TransactionStatus.Posted
+                        && (includeSampleData || !l.JournalEntry.EntryNumber.StartsWith(SampleEntryPrefix)));
 
         if (asOfDate.HasValue)
             query = query.Where(l => l.JournalEntry.EntryDate <= asOfDate.Value);
@@ -363,7 +457,7 @@ public class ReportService : IReportService
             : openingBalances + credits - debits;
     }
 
-    private async Task<decimal> CalculateNetIncomeAsync(AppDbContext db, DateTime from, DateTime to, CancellationToken ct)
+    private async Task<decimal> CalculateNetIncomeAsync(AppDbContext db, DateTime from, DateTime to, bool includeSampleData, CancellationToken ct)
     {
         var revenueIds = await db.Accounts
             .Where(a => a.AccountType == AccountType.Revenue)
@@ -383,7 +477,8 @@ public class ReportService : IReportService
             .Where(l => allIds.Contains(l.AccountId)
                 && l.JournalEntry.Status == TransactionStatus.Posted
                 && l.JournalEntry.EntryDate >= from
-                && l.JournalEntry.EntryDate <= to)
+                && l.JournalEntry.EntryDate <= to
+                && (includeSampleData || !l.JournalEntry.EntryNumber.StartsWith(SampleEntryPrefix)))
             .GroupBy(l => l.AccountId)
             .Select(g => new { AccountId = g.Key, Debits = g.Sum(l => l.DebitAmount), Credits = g.Sum(l => l.CreditAmount) })
             .ToListAsync(ct);
@@ -399,7 +494,7 @@ public class ReportService : IReportService
         return totalRevenue - totalExpenses;
     }
 
-    private async Task<List<MonthlyRevenueExpenseDto>> GetMonthlyTrendAsync(AppDbContext db, int months, CancellationToken ct)
+    private async Task<List<MonthlyRevenueExpenseDto>> GetMonthlyTrendAsync(AppDbContext db, int months, bool includeSampleData, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
         var revenueIds = await db.Accounts
@@ -418,7 +513,8 @@ public class ReportService : IReportService
         var lines = await db.JournalEntryLines
             .Where(l => allIds.Contains(l.AccountId)
                 && l.JournalEntry.Status == TransactionStatus.Posted
-                && l.JournalEntry.EntryDate >= from)
+                && l.JournalEntry.EntryDate >= from
+                && (includeSampleData || !l.JournalEntry.EntryNumber.StartsWith(SampleEntryPrefix)))
             .Select(l => new
             {
                 l.AccountId,

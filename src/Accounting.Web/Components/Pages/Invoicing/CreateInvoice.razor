@@ -10,6 +10,7 @@
 @attribute [Authorize]
 
 @inject IInvoiceService InvoiceService
+@inject IInvoiceEmailService InvoiceEmailService
 @inject ICustomerService CustomerService
 @inject IChartOfAccountsService AccountService
 @inject NavigationManager Navigation
@@ -97,6 +98,7 @@ else
                         <MudDatePicker Label="Issue Date"
                                        @bind-Date="_issueDate"
                                        Required="true"
+                                       RequiredError="Issue date is required"
                                        DateFormat="MM/dd/yyyy"
                                        Variant="Variant.Outlined"
                                        Disabled="@IsViewMode" />
@@ -106,6 +108,7 @@ else
                         <MudDatePicker Label="Due Date"
                                        @bind-Date="_dueDate"
                                        Required="true"
+                                       RequiredError="Due date is required"
                                        DateFormat="MM/dd/yyyy"
                                        Variant="Variant.Outlined"
                                        Disabled="@IsViewMode" />
@@ -215,7 +218,7 @@ else
                                     <MudNumericField T="decimal"
                                                      Value="context.Quantity"
                                                      ValueChanged="@(v => { context.Quantity = v; RecalculateTotals(0); })"
-                                                     Min="0"
+                                                     Min="0.01m"
                                                      Format="G29"
                                                      Variant="Variant.Outlined"
                                                      Margin="Margin.Dense" />
@@ -381,6 +384,25 @@ else
                                 Void Invoice
                             </MudButton>
                         }
+                        @if (_invoice.Status is not InvoiceStatus.Voided)
+                        {
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Secondary"
+                                       StartIcon="@Icons.Material.Filled.Email"
+                                       FullWidth="true"
+                                       Disabled="@_saving"
+                                       OnClick="EmailInvoiceAsync">
+                                Email Invoice
+                            </MudButton>
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                                       FullWidth="true"
+                                       Href="@($"/api/invoices/{_invoice.Id}/pdf")"
+                                       Target="_blank">
+                                Download PDF
+                            </MudButton>
+                        }
                         @if (_invoice.Status == InvoiceStatus.Voided)
                         {
                             <MudAlert Severity="Severity.Warning" Dense="true">
@@ -419,6 +441,52 @@ else
                             <MudText Typo="Typo.body2" Color="Color.Secondary">Due Date</MudText>
                             <MudText Typo="Typo.body2">@_invoice.DueDate.ToString("MMM d, yyyy")</MudText>
                         </MudStack>
+                    </MudStack>
+
+                    <MudDivider Class="my-4" />
+
+                    <MudStack Spacing="1">
+                        <MudText Typo="Typo.subtitle2" Color="Color.Secondary">Email Delivery</MudText>
+                        <MudStack Row="true" Justify="Justify.SpaceBetween">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Status</MudText>
+                            <MudChip T="string"
+                                     Size="Size.Small"
+                                     Variant="Variant.Filled"
+                                     Color="@GetEmailStatusColor(_invoice.LastEmailStatus)">
+                                @GetEmailStatusLabel(_invoice.LastEmailStatus)
+                            </MudChip>
+                        </MudStack>
+                        <MudStack Row="true" Justify="Justify.SpaceBetween">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Sent Count</MudText>
+                            <MudText Typo="Typo.body2">@_invoice.EmailSendCount</MudText>
+                        </MudStack>
+                        @if (!string.IsNullOrWhiteSpace(_invoice.LastEmailRecipient))
+                        {
+                            <MudStack Row="true" Justify="Justify.SpaceBetween">
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">Last Recipient</MudText>
+                                <MudText Typo="Typo.body2">@_invoice.LastEmailRecipient</MudText>
+                            </MudStack>
+                        }
+                        @if (_invoice.LastEmailAttemptAt.HasValue)
+                        {
+                            <MudStack Row="true" Justify="Justify.SpaceBetween">
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">Last Attempt</MudText>
+                                <MudText Typo="Typo.body2">@_invoice.LastEmailAttemptAt.Value.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</MudText>
+                            </MudStack>
+                        }
+                        @if (_invoice.LastEmailSentAt.HasValue)
+                        {
+                            <MudStack Row="true" Justify="Justify.SpaceBetween">
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">Last Sent</MudText>
+                                <MudText Typo="Typo.body2">@_invoice.LastEmailSentAt.Value.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</MudText>
+                            </MudStack>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_invoice.LastEmailError))
+                        {
+                            <MudAlert Severity="Severity.Error" Dense="true" Variant="Variant.Outlined" Class="mt-2">
+                                @_invoice.LastEmailError
+                            </MudAlert>
+                        }
                     </MudStack>
                 }
                 else
@@ -476,6 +544,24 @@ else
                             Select a customer and add at least one line item to save.
                         </MudAlert>
                     }
+                    @if (!IsDateRangeValid)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                            Due date must be on or after issue date.
+                        </MudAlert>
+                    }
+                    @if (!AreLinesValid)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                            Each line needs description, quantity greater than zero, and non-negative unit price.
+                        </MudAlert>
+                    }
+                    @if (!IsDiscountValid)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                            Discount cannot exceed subtotal.
+                        </MudAlert>
+                    }
                 }
             </MudPaper>
         </MudItem>
@@ -518,8 +604,16 @@ else
     private decimal Subtotal => _lines.Sum(l => l.Quantity * l.UnitPrice);
     private decimal TaxAmount => Math.Round((Subtotal - _discountAmount) * _taxRate / 100, 2);
     private decimal Total => Subtotal - _discountAmount + TaxAmount;
-    private bool CanSave => _selectedCustomer is not null && _issueDate.HasValue && _dueDate.HasValue
-        && _lines.Any(l => !string.IsNullOrWhiteSpace(l.Description));
+    private bool IsDateRangeValid => _issueDate.HasValue && _dueDate.HasValue && _dueDate.Value >= _issueDate.Value;
+    private bool AreLinesValid => _lines.Count > 0
+        && _lines.All(l => !string.IsNullOrWhiteSpace(l.Description) && l.Quantity > 0 && l.UnitPrice >= 0);
+    private bool IsDiscountValid => _discountAmount >= 0 && _discountAmount <= Subtotal;
+    private bool CanSave => _selectedCustomer is not null
+        && _issueDate.HasValue
+        && _dueDate.HasValue
+        && IsDateRangeValid
+        && AreLinesValid
+        && IsDiscountValid;
 
     private int? _lastLoadedId = int.MinValue;
 
@@ -582,7 +676,8 @@ else
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Error loading invoice: {ex.Message}", Severity.Error);
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForLoad(ex, "Invoice"), Severity.Error);
         }
         finally
         {
@@ -612,7 +707,11 @@ else
 
     private async Task SaveAsync(bool send)
     {
-        if (!CanSave) return;
+        if (!CanSave)
+        {
+            Snackbar.Add("Fix validation issues before saving the invoice.", Severity.Warning);
+            return;
+        }
 
         _saving = true;
         _sendingAfterSave = send;
@@ -655,7 +754,8 @@ else
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Error saving invoice: {ex.Message}", Severity.Error);
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForSave(ex, "Invoice"), Severity.Error);
         }
         finally
         {
@@ -676,7 +776,8 @@ else
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Error sending invoice: {ex.Message}", Severity.Error);
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForAction(ex, "Send invoice"), Severity.Error);
         }
         finally
         {
@@ -696,10 +797,33 @@ else
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Error voiding invoice: {ex.Message}", Severity.Error);
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForAction(ex, "Void invoice"), Severity.Error);
         }
         finally
         {
+            _saving = false;
+        }
+    }
+
+    private async Task EmailInvoiceAsync()
+    {
+        if (_invoice is null) return;
+
+        _saving = true;
+        try
+        {
+            await InvoiceEmailService.SendInvoiceEmailAsync(_invoice.Id);
+            Snackbar.Add($"Invoice {_invoice.InvoiceNumber} emailed successfully.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForAction(ex, "Email invoice"), Severity.Error);
+        }
+        finally
+        {
+            _invoice = await InvoiceService.GetInvoiceByIdAsync(_invoice.Id);
             _saving = false;
         }
     }
@@ -738,7 +862,8 @@ else
             }
             catch (Exception ex)
             {
-                Snackbar.Add($"Error recording payment: {ex.Message}", Severity.Error);
+                Console.Error.WriteLine(ex);
+                Snackbar.Add(UserErrorMessage.ForAction(ex, "Record payment"), Severity.Error);
             }
             finally
             {
@@ -763,6 +888,21 @@ else
         InvoiceStatus.PartiallyPaid => "Partially Paid",
         _ => status.ToString()
     };
+
+    private static Color GetEmailStatusColor(string? emailStatus) => emailStatus switch
+    {
+        "Sent" => Color.Success,
+        "Failed" => Color.Error,
+        _ => Color.Default
+    };
+
+    private static string GetEmailStatusLabel(string? emailStatus)
+    {
+        if (string.IsNullOrWhiteSpace(emailStatus))
+            return "Not Sent";
+
+        return emailStatus;
+    }
 
     private class InvoiceLineModel
     {

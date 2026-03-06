@@ -18,6 +18,9 @@ public class JournalEntryService : IJournalEntryService
 
     public async Task<List<JournalEntryDto>> GetAllEntriesAsync(DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
     {
+        from = DateTimeUtcHelper.EnsureUtc(from);
+        to = DateTimeUtcHelper.EnsureUtc(to);
+
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var query = db.JournalEntries
             .Include(j => j.Lines)
@@ -51,11 +54,23 @@ public class JournalEntryService : IJournalEntryService
 
     public async Task<JournalEntryDto> CreateEntryAsync(CreateJournalEntryDto dto, string createdBy, CancellationToken ct = default)
     {
-        if (dto.Lines.Count < 2)
+        if (dto.Lines is null || dto.Lines.Count < 2)
             throw new InvalidOperationException("A journal entry must have at least two lines.");
 
-        var totalDebits = dto.Lines.Sum(l => l.DebitAmount);
-        var totalCredits = dto.Lines.Sum(l => l.CreditAmount);
+        var entryDate = DateTimeUtcHelper.EnsureUtc(dto.EntryDate);
+        var lines = dto.Lines;
+
+        if (lines.Any(l => l.AccountId <= 0))
+            throw new InvalidOperationException("Every journal line must have a valid account selected.");
+
+        if (lines.Any(l => l.DebitAmount < 0 || l.CreditAmount < 0))
+            throw new InvalidOperationException("Debit and credit amounts cannot be negative.");
+
+        if (lines.Any(l => (l.DebitAmount > 0 && l.CreditAmount > 0) || (l.DebitAmount == 0 && l.CreditAmount == 0)))
+            throw new InvalidOperationException("Each journal line must have either a debit or a credit amount (but not both).");
+
+        var totalDebits = lines.Sum(l => l.DebitAmount);
+        var totalCredits = lines.Sum(l => l.CreditAmount);
 
         if (totalDebits != totalCredits)
             throw new InvalidOperationException($"Journal entry is not balanced. Debits: {totalDebits:C}, Credits: {totalCredits:C}.");
@@ -63,15 +78,24 @@ public class JournalEntryService : IJournalEntryService
         var entryNumber = await GetNextEntryNumberAsync(ct);
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var lineAccountIds = lines.Select(l => l.AccountId).Distinct().ToList();
+        var existingAccountIds = await db.Accounts
+            .Where(a => lineAccountIds.Contains(a.Id))
+            .Select(a => a.Id)
+            .ToListAsync(ct);
+        var missingAccountIds = lineAccountIds.Except(existingAccountIds).ToList();
+        if (missingAccountIds.Count > 0)
+            throw new InvalidOperationException("One or more selected accounts are invalid or unavailable for this company.");
+
         var entry = new JournalEntry
         {
             EntryNumber = entryNumber,
-            EntryDate = dto.EntryDate,
+            EntryDate = entryDate,
             Description = dto.Description,
             Reference = dto.Reference,
             Status = TransactionStatus.Draft,
             CreatedBy = createdBy,
-            Lines = dto.Lines.Select(l => new JournalEntryLine
+            Lines = lines.Select(l => new JournalEntryLine
             {
                 AccountId = l.AccountId,
                 DebitAmount = l.DebitAmount,

@@ -5,6 +5,7 @@
 @using Accounting.Application.DTOs
 @using Accounting.Domain.Enums
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components
 
 @attribute [Authorize]
 
@@ -117,6 +118,12 @@
                 Clear
             </MudButton>
         </MudItem>
+        <MudItem xs="12" sm="12" md="3" Class="d-flex align-end">
+            <MudSwitch T="bool"
+                       @bind-Value="_showSampleData"
+                       Color="Color.Warning"
+                       Label="Show tutorial data" />
+        </MudItem>
     </MudGrid>
 </MudPaper>
 
@@ -184,12 +191,20 @@ else
             </TemplateColumn>
             <TemplateColumn Title="Status" Sortable="true">
                 <CellTemplate>
-                    <MudChip T="string"
-                             Color="@GetStatusColor(context.Item.Status)"
-                             Size="Size.Small"
-                             Variant="Variant.Filled">
-                        @context.Item.StatusName
-                    </MudChip>
+                    <MudStack Row Spacing="1" AlignItems="AlignItems.Center">
+                        <MudChip T="string"
+                                 Color="@GetStatusColor(context.Item.Status)"
+                                 Size="Size.Small"
+                                 Variant="Variant.Filled">
+                            @context.Item.StatusName
+                        </MudChip>
+                        @if (IsSampleEntry(context.Item))
+                        {
+                            <MudChip T="string" Color="Color.Warning" Variant="Variant.Outlined" Size="Size.Small">
+                                Sample
+                            </MudChip>
+                        }
+                    </MudStack>
                 </CellTemplate>
             </TemplateColumn>
             <TemplateColumn Title="" Sortable="false">
@@ -250,9 +265,15 @@ else
     private DateTime? _filterTo;
     private TransactionStatus? _filterStatus;
     private string _searchText = string.Empty;
+    private bool _showSampleData;
+    private const string SampleMarker = "[SampleData:SweetCrumbs]";
+
+    [SupplyParameterFromQuery(Name = "sample")]
+    public bool? ShowSampleFromQuery { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
+        _showSampleData = ShowSampleFromQuery == true;
         await LoadEntriesAsync();
     }
 
@@ -297,6 +318,9 @@ else
     {
         var filtered = _allEntries.AsEnumerable();
 
+        if (!_showSampleData)
+            filtered = filtered.Where(e => !IsSampleEntry(e));
+
         if (_filterStatus.HasValue)
             filtered = filtered.Where(e => e.Status == _filterStatus.Value);
 
@@ -324,4 +348,11 @@ else
         TransactionStatus.Voided  => Color.Error,
         _                         => Color.Default
     };
+
+    private static bool IsSampleEntry(JournalEntryDto entry)
+    {
+        return entry.EntryNumber.StartsWith("SJE-", StringComparison.OrdinalIgnoreCase)
+               || (entry.Reference ?? string.Empty).Contains(SampleMarker, StringComparison.OrdinalIgnoreCase)
+               || (entry.Description ?? string.Empty).Contains(SampleMarker, StringComparison.OrdinalIgnoreCase);
+    }
 }

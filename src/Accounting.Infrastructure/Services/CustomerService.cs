@@ -9,6 +9,7 @@ namespace Accounting.Infrastructure.Services;
 
 public class CustomerService : ICustomerService
 {
+    private const string SampleMarker = "[SampleData:SweetCrumbs]";
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
 
     public CustomerService(IDbContextFactory<AppDbContext> dbFactory)
@@ -118,6 +119,7 @@ public class CustomerService : ICustomerService
         Country = customer.Country,
         PaymentTermDays = customer.PaymentTermDays,
         OutstandingBalance = outstandingBalance,
-        IsActive = customer.IsActive
+        IsActive = customer.IsActive,
+        IsSampleData = (customer.Notes ?? string.Empty).Contains(SampleMarker, StringComparison.OrdinalIgnoreCase)
     };
 }

@@ -130,6 +130,8 @@ public class ChartOfAccountsService : IChartOfAccountsService
 
     public async Task<decimal> GetAccountBalanceAsync(int accountId, DateTime? asOfDate = null, CancellationToken ct = default)
     {
+        asOfDate = DateTimeUtcHelper.EnsureUtc(asOfDate);
+
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var account = await db.Accounts.FindAsync([accountId], ct)
             ?? throw new KeyNotFoundException($"Account with id {accountId} not found.");

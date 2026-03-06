@@ -57,8 +57,13 @@ public static class DependencyInjection
         services.AddScoped<ICustomerService, CustomerService>();
         services.AddScoped<IVendorService, VendorService>();
         services.AddScoped<IInvoiceService, InvoiceService>();
+        services.AddScoped<IInvoicePdfService, InvoicePdfService>();
+        services.AddScoped<IInvoiceEmailService, InvoiceEmailService>();
+        services.AddScoped<IAccountingPdfService, AccountingPdfService>();
         services.AddScoped<IBillService, BillService>();
         services.AddScoped<IReportService, ReportService>();
+        services.AddScoped<IBudgetService, BudgetService>();
+        services.AddScoped<IRecurringTransactionService, RecurringTransactionService>();
 
         return services;
     }

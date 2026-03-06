@@ -45,6 +45,10 @@
                 <MudChip T="string" Value="@("active")" Variant="Variant.Outlined" Color="Color.Success">Active</MudChip>
                 <MudChip T="string" Value="@("inactive")" Variant="Variant.Outlined" Color="Color.Error">Inactive</MudChip>
             </MudChipSet>
+            <MudSwitch T="bool"
+                       @bind-Value="_showSampleData"
+                       Color="Color.Warning"
+                       Label="Show tutorial data" />
         </MudStack>
 
         <MudDataGrid T="VendorDto"
@@ -61,7 +65,15 @@
                 <PropertyColumn Property="x => x.Name" Title="Name" Sortable="true">
                     <CellTemplate>
                         <MudStack Spacing="0">
-                            <MudText Typo="Typo.body1" Class="fw-semibold">@context.Item.Name</MudText>
+                            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+                                <MudText Typo="Typo.body1" Class="fw-semibold">@context.Item.Name</MudText>
+                                @if (context.Item.IsSampleData)
+                                {
+                                    <MudChip T="string" Color="Color.Warning" Variant="Variant.Outlined" Size="Size.Small">
+                                        Sample
+                                    </MudChip>
+                                }
+                            </MudStack>
                             @if (!string.IsNullOrWhiteSpace(context.Item.City) || !string.IsNullOrWhiteSpace(context.Item.Country))
                             {
                                 <MudText Typo="Typo.caption" Color="Color.Secondary">
@@ -140,11 +152,13 @@
                                            Size="Size.Small"
                                            Color="Color.Primary"
                                            title="Edit vendor"
+                                           Disabled="context.Item.IsSampleData"
                                            OnClick="() => OpenEditDialog(context.Item)" />
                             <MudIconButton Icon="@(context.Item.IsActive ? Icons.Material.Filled.BusinessCenter : Icons.Material.Filled.AddBusiness)"
                                            Size="Size.Small"
                                            Color="@(context.Item.IsActive ? Color.Error : Color.Success)"
                                            title="@(context.Item.IsActive ? "Deactivate" : "Activate")"
+                                           Disabled="context.Item.IsSampleData"
                                            OnClick="() => ToggleActive(context.Item)" />
                         </MudStack>
                     </CellTemplate>
@@ -195,14 +209,15 @@
     private bool _loading = true;
     private string _searchText = string.Empty;
     private string _statusFilter = "all";
+    private bool _showSampleData;
 
     private IEnumerable<VendorDto> FilteredVendors => _vendors.Where(v =>
-        _statusFilter switch
+        (!_showSampleData ? !v.IsSampleData : true) && (_statusFilter switch
         {
             "active" => v.IsActive,
             "inactive" => !v.IsActive,
             _ => true
-        });
+        }));
 
     private Func<VendorDto, bool> _quickFilter => v =>
     {

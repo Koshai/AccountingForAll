@@ -1,10 +1,13 @@
 @inherits LayoutComponentBase
+@implements IDisposable
 @using Accounting.Infrastructure.Services
+@using Accounting.Application.Interfaces
 @using Microsoft.AspNetCore.Components.Authorization
 @using Accounting.Infrastructure.Identity
 @using Microsoft.AspNetCore.Identity
 @using Accounting.Web.Theme
 @inject ITenantService TenantService
+@inject IRecurringTransactionService RecurringService
 @inject AuthenticationStateProvider AuthStateProvider
 @inject UserManager<ApplicationUser> UserManager
 @inject NavigationManager Navigation
@@ -53,6 +56,8 @@
 
     protected override async Task OnInitializedAsync()
     {
+        Navigation.LocationChanged += OnLocationChanged;
+
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         var principal = authState.User;
 
@@ -62,6 +67,8 @@
             if (appUser is not null)
                 TenantService.SetCurrentTenantId(appUser.TenantId);
         }
+
+        await TriggerRecurringRunAsync();
     }
 
     private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
@@ -71,5 +78,34 @@
     {
         await JS.InvokeVoidAsync("authInterop.submitForm", "/auth/logout",
             new Dictionary<string, string>());
+    }
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        _ = TriggerRecurringRunAsync();
+    }
+
+    private async Task TriggerRecurringRunAsync()
+    {
+        try
+        {
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            if (authState.User.Identity?.IsAuthenticated != true)
+                return;
+
+            if (TenantService.GetCurrentTenantId() == Guid.Empty)
+                return;
+
+            await RecurringService.TriggerDueForCurrentTenantAsync();
+        }
+        catch
+        {
+            // Best-effort trigger: never block page rendering on recurring checks.
+        }
+    }
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
     }
 }

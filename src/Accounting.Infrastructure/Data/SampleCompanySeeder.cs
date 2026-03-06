@@ -6,31 +6,48 @@ namespace Accounting.Infrastructure.Data;
 
 public static class SampleCompanySeeder
 {
+    private const string SampleMarker = "[SampleData:SweetCrumbs]";
+    private static readonly string[] SampleInvoiceNumbers = ["INV-00001", "INV-00002", "INV-00003", "INV-00004"];
+    private static readonly string[] SampleBillNumbers = ["BILL-00001", "BILL-00002", "BILL-00003"];
+    private static readonly string[] SamplePaymentNumbers = ["PAY-00001", "PAY-00002", "PAY-00003", "PAY-00004"];
+    private static readonly string[] SampleJournalEntryNumbers =
+    [
+        "JE-00001", "JE-00002", "JE-00003", "JE-00004", "JE-00005", "JE-00006",
+        "JE-00007", "JE-00008", "JE-00009", "JE-00010", "JE-00011", "JE-00012",
+        "SJE-00001", "SJE-00002", "SJE-00003", "SJE-00004", "SJE-00005", "SJE-00006",
+        "SJE-00007", "SJE-00008", "SJE-00009", "SJE-00010", "SJE-00011", "SJE-00012"
+    ];
+    private static readonly string[] SampleCustomerNames = ["Sunrise Cafe", "Emily's Wedding Planning", "Downtown Farmers Market"];
+    private static readonly string[] SampleVendorNames = ["Golden Grain Flour Co.", "Dairy Fresh Supplies", "City Utilities Inc."];
+
     public static async Task<bool> SeedSampleCompanyAsync(AppDbContext context, Guid tenantId)
     {
-        if (await context.Customers.IgnoreQueryFilters().AnyAsync(c => c.TenantId == tenantId))
-            return false;
+        await using var tx = await context.Database.BeginTransactionAsync();
+        try
+        {
+            if (await context.Customers.IgnoreQueryFilters().AnyAsync(c => c.TenantId == tenantId))
+                return false;
 
-        var accounts = await context.Accounts.IgnoreQueryFilters()
-            .Where(a => a.TenantId == tenantId)
-            .ToListAsync();
+            var accounts = await context.Accounts.IgnoreQueryFilters()
+                .Where(a => a.TenantId == tenantId)
+                .ToListAsync();
 
-        if (accounts.Count == 0)
-            throw new InvalidOperationException(
-                "No chart of accounts found for this tenant. Accounts should be auto-created when the tenant is created.");
+            if (accounts.Count == 0)
+                throw new InvalidOperationException(
+                    "No chart of accounts found for this tenant. Accounts should be auto-created when the tenant is created.");
 
-        Account Acct(string number) => accounts.First(a => a.AccountNumber == number);
-        var cash = Acct("1010");
-        var ar = Acct("1100");
-        var ap = Acct("2000");
-        var salesRev = Acct("4000");
-        var cogs = Acct("5000");
-        var rent = Acct("6000");
-        var utilities = Acct("6100");
-        var deprecExp = Acct("6800");
-        var accumDepr = Acct("1510");
+            Account Acct(string number) => accounts.First(a => a.AccountNumber == number);
+            var cash = Acct("1010");
+            var ar = Acct("1100");
+            var ap = Acct("2000");
+            var salesRev = Acct("4000");
+            var cogs = Acct("5000");
+            var rent = Acct("6000");
+            var utilities = Acct("6100");
+            var deprecExp = Acct("6800");
+            var accumDepr = Acct("1510");
 
-        var today = DateTime.UtcNow.Date;
+            var today = DateTime.UtcNow.Date;
 
         // ── Stage 1: Customers & Vendors ─────────────────────────────────────
 
@@ -39,21 +56,21 @@ public static class SampleCompanySeeder
             TenantId = tenantId, Name = "Sunrise Cafe",
             Email = "orders@sunrisecafe.com", Phone = "(555) 234-5678",
             Address = "42 Morning Ave", City = "Springfield", State = "IL", ZipCode = "62701", Country = "US",
-            PaymentTermDays = 30, Notes = "Regular wholesale buyer — orders every Monday"
+            PaymentTermDays = 30, Notes = $"{SampleMarker} Regular wholesale buyer — orders every Monday"
         };
         var emily = new Customer
         {
             TenantId = tenantId, Name = "Emily's Wedding Planning",
             Email = "emily@weddingplans.com", Phone = "(555) 876-5432",
             Address = "100 Celebration Blvd", City = "Springfield", State = "IL", ZipCode = "62702", Country = "US",
-            PaymentTermDays = 15, Notes = "Occasional large custom cake orders"
+            PaymentTermDays = 15, Notes = $"{SampleMarker} Occasional large custom cake orders"
         };
         var market = new Customer
         {
             TenantId = tenantId, Name = "Downtown Farmers Market",
             Email = "booth@farmersmarket.org", Phone = "(555) 111-2222",
             Address = "1 Market Square", City = "Springfield", State = "IL", ZipCode = "62703", Country = "US",
-            PaymentTermDays = 0, Notes = "Weekly Saturday booth — payment on delivery"
+            PaymentTermDays = 0, Notes = $"{SampleMarker} Weekly Saturday booth — payment on delivery"
         };
         context.Customers.AddRange(sunrise, emily, market);
 
@@ -62,29 +79,46 @@ public static class SampleCompanySeeder
             TenantId = tenantId, Name = "Golden Grain Flour Co.",
             Email = "sales@goldengrain.com", Phone = "(555) 300-4000",
             Address = "500 Mill Road", City = "Decatur", State = "IL", ZipCode = "62521", Country = "US",
-            PaymentTermDays = 30, Notes = "Primary flour and dry goods supplier"
+            PaymentTermDays = 30, Notes = $"{SampleMarker} Primary flour and dry goods supplier"
         };
         var dairyFresh = new Vendor
         {
             TenantId = tenantId, Name = "Dairy Fresh Supplies",
             Email = "orders@dairyfresh.com", Phone = "(555) 400-5000",
             Address = "88 Farm Lane", City = "Champaign", State = "IL", ZipCode = "61820", Country = "US",
-            PaymentTermDays = 15, Notes = "Butter, cream, eggs — delivers twice weekly"
+            PaymentTermDays = 15, Notes = $"{SampleMarker} Butter, cream, eggs — delivers twice weekly"
         };
         var cityUtil = new Vendor
         {
             TenantId = tenantId, Name = "City Utilities Inc.",
             Email = "billing@cityutilities.gov", Phone = "(555) 600-7000",
             Address = "1 Government Plaza", City = "Springfield", State = "IL", ZipCode = "62701", Country = "US",
-            PaymentTermDays = 0, Notes = "Monthly electricity and water"
+            PaymentTermDays = 0, Notes = $"{SampleMarker} Monthly electricity and water"
         };
         context.Vendors.AddRange(flourCo, dairyFresh, cityUtil);
         await context.SaveChangesAsync();
 
         // ── Stage 2: Invoices & Bills (need IDs before creating payments) ────
 
-        int jeNum = 0;
-        string NextJE() => $"JE-{++jeNum:D5}";
+            var existingEntryNumbers = await context.JournalEntries.IgnoreQueryFilters()
+                .Where(j => j.TenantId == tenantId)
+                .Select(j => j.EntryNumber)
+                .ToListAsync();
+            var usedEntryNumbers = existingEntryNumbers.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            int jeNum = 0;
+            string NextJE()
+            {
+                string candidate;
+                do
+                {
+                    jeNum++;
+                    candidate = $"SJE-{jeNum:D5}";
+                } while (usedEntryNumbers.Contains(candidate));
+
+                usedEntryNumbers.Add(candidate);
+                return candidate;
+            }
 
         var inv1Date = today.AddDays(-45);
         var inv1 = new Invoice
@@ -93,7 +127,7 @@ public static class SampleCompanySeeder
             IssueDate = inv1Date, DueDate = inv1Date.AddDays(30),
             SubTotal = 375m, TaxRate = 0, TaxAmount = 0, DiscountAmount = 0,
             TotalAmount = 375m, AmountPaid = 375m, Status = InvoiceStatus.Paid,
-            Notes = "Weekly wholesale order — bread and pastries",
+            Notes = $"{SampleMarker} Weekly wholesale order — bread and pastries",
             Lines =
             [
                 new InvoiceLine { Description = "Sourdough Bread Loaves", Quantity = 50, UnitPrice = 4.50m, Amount = 225m, AccountId = salesRev.Id },
@@ -108,7 +142,7 @@ public static class SampleCompanySeeder
             IssueDate = inv2Date, DueDate = inv2Date.AddDays(15),
             SubTotal = 850m, TaxRate = 0, TaxAmount = 0, DiscountAmount = 0,
             TotalAmount = 850m, AmountPaid = 0, Status = InvoiceStatus.Sent,
-            Notes = "Custom 3-tier wedding cake — vanilla with buttercream roses",
+            Notes = $"{SampleMarker} Custom 3-tier wedding cake — vanilla with buttercream roses",
             Lines =
             [
                 new InvoiceLine { Description = "Custom 3-Tier Wedding Cake", Quantity = 1, UnitPrice = 750m, Amount = 750m, AccountId = salesRev.Id },
@@ -123,7 +157,7 @@ public static class SampleCompanySeeder
             IssueDate = inv3Date, DueDate = inv3Date,
             SubTotal = 220m, TaxRate = 0, TaxAmount = 0, DiscountAmount = 0,
             TotalAmount = 220m, AmountPaid = 220m, Status = InvoiceStatus.Paid,
-            Notes = "Saturday booth — assorted pastries and muffins",
+            Notes = $"{SampleMarker} Saturday booth — assorted pastries and muffins",
             Lines =
             [
                 new InvoiceLine { Description = "Assorted Muffins (blueberry, chocolate)", Quantity = 24, UnitPrice = 4.00m, Amount = 96m, AccountId = salesRev.Id },
@@ -138,7 +172,7 @@ public static class SampleCompanySeeder
             IssueDate = today, DueDate = today.AddDays(30),
             SubTotal = 264m, TaxRate = 0, TaxAmount = 0, DiscountAmount = 0,
             TotalAmount = 264m, AmountPaid = 0, Status = InvoiceStatus.Draft,
-            Notes = "This week's order — ready to send",
+            Notes = $"{SampleMarker} This week's order — ready to send",
             Lines =
             [
                 new InvoiceLine { Description = "Sourdough Bread Loaves", Quantity = 30, UnitPrice = 4.50m, Amount = 135m, AccountId = salesRev.Id },
@@ -156,7 +190,7 @@ public static class SampleCompanySeeder
             BillDate = bill1Date, DueDate = bill1Date.AddDays(30),
             SubTotal = 340m, TaxRate = 0, TaxAmount = 0,
             TotalAmount = 340m, AmountPaid = 340m, Status = BillStatus.Paid,
-            Notes = "Monthly flour and dry goods order",
+            Notes = $"{SampleMarker} Monthly flour and dry goods order",
             Lines =
             [
                 new BillLine { Description = "All-Purpose Flour (200 lbs)", Quantity = 4, UnitPrice = 65m, Amount = 260m, AccountId = cogs.Id },
@@ -171,7 +205,7 @@ public static class SampleCompanySeeder
             BillDate = bill2Date, DueDate = bill2Date.AddDays(15),
             SubTotal = 185m, TaxRate = 0, TaxAmount = 0,
             TotalAmount = 185m, AmountPaid = 0, Status = BillStatus.Received,
-            Notes = "Weekly dairy delivery",
+            Notes = $"{SampleMarker} Weekly dairy delivery",
             Lines =
             [
                 new BillLine { Description = "Unsalted Butter (20 lbs)", Quantity = 20, UnitPrice = 4.50m, Amount = 90m, AccountId = cogs.Id },
@@ -187,7 +221,7 @@ public static class SampleCompanySeeder
             BillDate = bill3Date, DueDate = bill3Date,
             SubTotal = 210m, TaxRate = 0, TaxAmount = 0,
             TotalAmount = 210m, AmountPaid = 210m, Status = BillStatus.Paid,
-            Notes = "Monthly electricity and water",
+            Notes = $"{SampleMarker} Monthly electricity and water",
             Lines =
             [
                 new BillLine { Description = "Electricity — Commercial Kitchen", Quantity = 1, UnitPrice = 175m, Amount = 175m, AccountId = utilities.Id },
@@ -375,7 +409,162 @@ public static class SampleCompanySeeder
             ]
         });
 
-        await context.SaveChangesAsync();
-        return true;
+            await context.SaveChangesAsync();
+            await tx.CommitAsync();
+            return true;
+        }
+        catch
+        {
+            await tx.RollbackAsync();
+            throw;
+        }
+    }
+
+    public static async Task<int> ClearSampleCompanyAsync(AppDbContext context, Guid tenantId)
+    {
+        var markerCustomerIds = await context.Customers.IgnoreQueryFilters()
+            .Where(c => c.TenantId == tenantId && (c.Notes ?? string.Empty).Contains(SampleMarker))
+            .Select(c => c.Id)
+            .ToListAsync();
+
+        var markerVendorIds = await context.Vendors.IgnoreQueryFilters()
+            .Where(v => v.TenantId == tenantId && (v.Notes ?? string.Empty).Contains(SampleMarker))
+            .Select(v => v.Id)
+            .ToListAsync();
+
+        var markerInvoiceIds = await context.Invoices.IgnoreQueryFilters()
+            .Where(i => i.TenantId == tenantId && (i.Notes ?? string.Empty).Contains(SampleMarker))
+            .Select(i => i.Id)
+            .ToListAsync();
+
+        var markerBillIds = await context.Bills.IgnoreQueryFilters()
+            .Where(b => b.TenantId == tenantId && (b.Notes ?? string.Empty).Contains(SampleMarker))
+            .Select(b => b.Id)
+            .ToListAsync();
+
+        var hasMarkerData = markerCustomerIds.Count > 0
+                            || markerVendorIds.Count > 0
+                            || markerInvoiceIds.Count > 0
+                            || markerBillIds.Count > 0;
+        var useLegacyNameFallback = false;
+        var useLegacyNumberFallback = false;
+
+        var sampleCustomerIds = markerCustomerIds;
+        var sampleVendorIds = markerVendorIds;
+
+        if (!hasMarkerData)
+        {
+            var existingLegacyCustomerNames = await context.Customers.IgnoreQueryFilters()
+                .Where(c => c.TenantId == tenantId && SampleCustomerNames.Contains(c.Name))
+                .Select(c => c.Name)
+                .Distinct()
+                .ToListAsync();
+
+            var existingLegacyVendorNames = await context.Vendors.IgnoreQueryFilters()
+                .Where(v => v.TenantId == tenantId && SampleVendorNames.Contains(v.Name))
+                .Select(v => v.Name)
+                .Distinct()
+                .ToListAsync();
+
+            // Safety guard: only use legacy cleanup when the full sample signature exists.
+            useLegacyNameFallback = SampleCustomerNames.All(existingLegacyCustomerNames.Contains)
+                                    && SampleVendorNames.All(existingLegacyVendorNames.Contains);
+
+            var existingLegacyInvoiceNumbers = await context.Invoices.IgnoreQueryFilters()
+                .Where(i => i.TenantId == tenantId && SampleInvoiceNumbers.Contains(i.InvoiceNumber))
+                .Select(i => i.InvoiceNumber)
+                .Distinct()
+                .ToListAsync();
+
+            var existingLegacyBillNumbers = await context.Bills.IgnoreQueryFilters()
+                .Where(b => b.TenantId == tenantId && SampleBillNumbers.Contains(b.BillNumber))
+                .Select(b => b.BillNumber)
+                .Distinct()
+                .ToListAsync();
+
+            useLegacyNumberFallback = SampleInvoiceNumbers.All(existingLegacyInvoiceNumbers.Contains)
+                                      && SampleBillNumbers.All(existingLegacyBillNumbers.Contains);
+
+            if (useLegacyNameFallback)
+            {
+                sampleCustomerIds = await context.Customers.IgnoreQueryFilters()
+                    .Where(c => c.TenantId == tenantId && SampleCustomerNames.Contains(c.Name))
+                    .Select(c => c.Id)
+                    .ToListAsync();
+
+                sampleVendorIds = await context.Vendors.IgnoreQueryFilters()
+                    .Where(v => v.TenantId == tenantId && SampleVendorNames.Contains(v.Name))
+                    .Select(v => v.Id)
+                    .ToListAsync();
+            }
+        }
+
+        var invoiceIds = await context.Invoices.IgnoreQueryFilters()
+            .Where(i => i.TenantId == tenantId
+                        && (sampleCustomerIds.Contains(i.CustomerId)
+                            || (useLegacyNumberFallback && SampleInvoiceNumbers.Contains(i.InvoiceNumber))
+                            || (i.Notes ?? string.Empty).Contains(SampleMarker)))
+            .Select(i => i.Id)
+            .ToListAsync();
+
+        var billIds = await context.Bills.IgnoreQueryFilters()
+            .Where(b => b.TenantId == tenantId
+                        && (sampleVendorIds.Contains(b.VendorId)
+                            || (useLegacyNumberFallback && SampleBillNumbers.Contains(b.BillNumber))
+                            || (b.Notes ?? string.Empty).Contains(SampleMarker)))
+            .Select(b => b.Id)
+            .ToListAsync();
+
+        var payments = await context.Payments.IgnoreQueryFilters()
+            .Where(p => p.TenantId == tenantId
+                        && ((p.InvoiceId.HasValue && invoiceIds.Contains(p.InvoiceId.Value))
+                            || (p.BillId.HasValue && billIds.Contains(p.BillId.Value))
+                            || (useLegacyNumberFallback && SamplePaymentNumbers.Contains(p.PaymentNumber))))
+            .ToListAsync();
+        context.Payments.RemoveRange(payments);
+
+        var journalEntries = await context.JournalEntries.IgnoreQueryFilters()
+            .Where(j => j.TenantId == tenantId
+                        && ((j.SourceInvoiceId.HasValue && invoiceIds.Contains(j.SourceInvoiceId.Value))
+                            || (j.SourceBillId.HasValue && billIds.Contains(j.SourceBillId.Value))
+                            || j.EntryNumber.StartsWith("SJE-")
+                            || (j.Reference ?? string.Empty).Contains(SampleMarker)
+                            || (useLegacyNumberFallback && SampleJournalEntryNumbers.Contains(j.EntryNumber))
+                            || (useLegacyNameFallback
+                                && ((j.Description ?? string.Empty).Contains("Monthly shop rent")
+                                    || (j.Description ?? string.Empty).Contains("Monthly depreciation")))))
+            .ToListAsync();
+        context.JournalEntries.RemoveRange(journalEntries);
+
+        var invoices = await context.Invoices.IgnoreQueryFilters()
+            .Where(i => i.TenantId == tenantId
+                        && (sampleCustomerIds.Contains(i.CustomerId)
+                            || (i.Notes ?? string.Empty).Contains(SampleMarker)))
+            .ToListAsync();
+        context.Invoices.RemoveRange(invoices);
+
+        var bills = await context.Bills.IgnoreQueryFilters()
+            .Where(b => b.TenantId == tenantId
+                        && (sampleVendorIds.Contains(b.VendorId)
+                            || (b.Notes ?? string.Empty).Contains(SampleMarker)))
+            .ToListAsync();
+        context.Bills.RemoveRange(bills);
+
+        var customers = await context.Customers.IgnoreQueryFilters()
+            .Where(c => c.TenantId == tenantId
+                        && ((c.Notes ?? string.Empty).Contains(SampleMarker)
+                            || (useLegacyNameFallback && SampleCustomerNames.Contains(c.Name))))
+            .ToListAsync();
+        context.Customers.RemoveRange(customers);
+
+        var vendors = await context.Vendors.IgnoreQueryFilters()
+            .Where(v => v.TenantId == tenantId
+                        && ((v.Notes ?? string.Empty).Contains(SampleMarker)
+                            || (useLegacyNameFallback && SampleVendorNames.Contains(v.Name))))
+            .ToListAsync();
+        context.Vendors.RemoveRange(vendors);
+
+        var affected = await context.SaveChangesAsync();
+        return affected;
     }
 }

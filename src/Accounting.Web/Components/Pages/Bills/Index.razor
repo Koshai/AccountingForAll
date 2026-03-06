@@ -5,6 +5,7 @@
 @using Accounting.Application.DTOs
 @using Accounting.Domain.Enums
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components
 
 @attribute [Authorize]
 
@@ -91,6 +92,11 @@
                 <MudSelectItem T="string" Value="@("Overdue")">Overdue</MudSelectItem>
                 <MudSelectItem T="string" Value="@("Voided")">Voided</MudSelectItem>
             </MudSelect>
+
+            <MudSwitch T="bool"
+                       @bind-Value="_showSampleData"
+                       Color="Color.Warning"
+                       Label="Show tutorial data" />
         </MudStack>
 
         <MudDataGrid T="BillDto"
@@ -158,12 +164,20 @@
 
                 <PropertyColumn Property="x => x.Status" Title="Status" Sortable="true">
                     <CellTemplate>
-                        <MudChip T="string"
-                                 Color="@GetStatusColor(context.Item.Status)"
-                                 Variant="Variant.Filled"
-                                 Size="Size.Small">
-                            @GetStatusLabel(context.Item.Status)
-                        </MudChip>
+                        <MudStack Row Spacing="1" AlignItems="AlignItems.Center">
+                            <MudChip T="string"
+                                     Color="@GetStatusColor(context.Item.Status)"
+                                     Variant="Variant.Filled"
+                                     Size="Size.Small">
+                                @GetStatusLabel(context.Item.Status)
+                            </MudChip>
+                            @if (IsSampleBill(context.Item))
+                            {
+                                <MudChip T="string" Color="Color.Warning" Variant="Variant.Outlined" Size="Size.Small">
+                                    Sample
+                                </MudChip>
+                            }
+                        </MudStack>
                     </CellTemplate>
                 </PropertyColumn>
 
@@ -232,9 +246,15 @@
     private bool _loading = true;
     private string _searchText = string.Empty;
     private string _statusFilter = "all";
+    private bool _showSampleData;
+    private const string SampleMarker = "[SampleData:SweetCrumbs]";
+
+    [SupplyParameterFromQuery(Name = "sample")]
+    public bool? ShowSampleFromQuery { get; set; }
 
     private IEnumerable<BillDto> FilteredBills => _bills.Where(b =>
-        _statusFilter == "all" || b.Status.ToString() == _statusFilter);
+        (_showSampleData || !IsSampleBill(b))
+        && (_statusFilter == "all" || b.Status.ToString() == _statusFilter));
 
     private Func<BillDto, bool> _quickFilter => b =>
     {
@@ -246,6 +266,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        _showSampleData = ShowSampleFromQuery == true;
         await LoadBills();
     }
 
@@ -282,4 +303,9 @@
         BillStatus.PartiallyPaid => "Partially Paid",
         _ => status.ToString()
     };
+
+    private static bool IsSampleBill(BillDto bill)
+    {
+        return (bill.Notes ?? string.Empty).Contains(SampleMarker, StringComparison.OrdinalIgnoreCase);
+    }
 }

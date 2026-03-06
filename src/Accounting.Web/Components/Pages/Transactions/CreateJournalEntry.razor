@@ -5,6 +5,9 @@
 @using Accounting.Application.Interfaces
 @using Accounting.Application.DTOs
 @using Accounting.Domain.Enums
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize]
 
 @inject IJournalEntryService JournalEntryService
 @inject IChartOfAccountsService AccountService
@@ -212,7 +215,6 @@ else
                                                  Placeholder="Search account..."
                                                  Variant="Variant.Outlined"
                                                  Margin="Margin.Dense"
-                                                 Dense="true"
                                                  ResetValueOnEmptyText="false"
                                                  CoerceText="false"
                                                  CoerceValue="false"
@@ -345,6 +347,14 @@ else
                 {
                     @* View mode actions *@
                     <MudStack Spacing="2">
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                                   FullWidth="true"
+                                   Href="@($"/api/pdfs/journal-entries/{_entry.Id}")"
+                                   Target="_blank">
+                            Download PDF
+                        </MudButton>
                         @if (_entry.Status == TransactionStatus.Draft)
                         {
                             <MudButton Variant="Variant.Filled"
@@ -472,6 +482,12 @@ else
                         At least two line items with accounts are required.
                     </MudAlert>
                 }
+                @if (HasLineErrors && !IsReadOnly)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                        Each line must have an account and either debit or credit (not both).
+                    </MudAlert>
+                }
             </MudPaper>
         </MudItem>
     </MudGrid>
@@ -512,7 +528,13 @@ else
     private decimal Difference => Math.Abs(TotalDebits - TotalCredits);
     private bool IsBalanced => TotalDebits == TotalCredits && TotalDebits > 0;
     private bool HasMinimumLines => _lines.Count(l => l.SelectedAccount is not null) >= 2;
-    private bool CanSave => IsBalanced && HasMinimumLines && _entryDate.HasValue;
+    private bool HasLineErrors => _lines.Any(l =>
+        l.SelectedAccount is null
+        || l.DebitAmount < 0
+        || l.CreditAmount < 0
+        || (l.DebitAmount == 0 && l.CreditAmount == 0)
+        || (l.DebitAmount > 0 && l.CreditAmount > 0));
+    private bool CanSave => IsBalanced && HasMinimumLines && !HasLineErrors && _entryDate.HasValue;
 
     private int? _lastLoadedId = int.MinValue;
 
@@ -559,7 +581,8 @@ else
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Error loading entry: {ex.Message}", Severity.Error);
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForLoad(ex, "Journal entry"), Severity.Error);
         }
         finally
         {
@@ -586,14 +609,14 @@ else
 
     private void OnDebitChanged(LineItemModel line, decimal value)
     {
-        line.DebitAmount = value;
+        line.DebitAmount = Math.Max(0, value);
         if (value > 0)
             line.CreditAmount = 0;
     }
 
     private void OnCreditChanged(LineItemModel line, decimal value)
     {
-        line.CreditAmount = value;
+        line.CreditAmount = Math.Max(0, value);
         if (value > 0)
             line.DebitAmount = 0;
     }
@@ -611,7 +634,11 @@ else
 
     private async Task SaveAsync(bool post)
     {
-        if (!CanSave) return;
+        if (!CanSave)
+        {
+            Snackbar.Add("Fix validation issues before saving the journal entry.", Severity.Warning);
+            return;
+        }
 
         _saving = true;
         _postingAfterSave = post;
@@ -651,7 +678,8 @@ else
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Error saving journal entry: {ex.Message}", Severity.Error);
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForSave(ex, "Journal entry"), Severity.Error);
         }
         finally
         {
@@ -672,7 +700,8 @@ else
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Error posting entry: {ex.Message}", Severity.Error);
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForAction(ex, "Post entry"), Severity.Error);
         }
         finally
         {
@@ -692,7 +721,8 @@ else
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Error voiding entry: {ex.Message}", Severity.Error);
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForAction(ex, "Void entry"), Severity.Error);
         }
         finally
         {

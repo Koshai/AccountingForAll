@@ -20,6 +20,9 @@
                              Format="F2"
                              Variant="Variant.Outlined"
                              Required="true"
+                             RequiredError="Amount is required"
+                             Error="@(!_amountTouched ? false : !IsAmountValid)"
+                             ErrorText="@AmountErrorText"
                              HelperText="@($"Maximum: {MaxAmount.ToString("C")}")" />
 
             <MudSelect T="PaymentMethod"
@@ -38,7 +41,9 @@
                            Label="Payment Date"
                            DateFormat="MM/dd/yyyy"
                            Variant="Variant.Outlined"
-                           Required="true" />
+                           MaxDate="DateTime.Today"
+                           Required="true"
+                           RequiredError="Payment date is required" />
 
             <MudTextField T="string"
                           @bind-Value="_reference"
@@ -66,8 +71,13 @@
     private PaymentMethod _method = PaymentMethod.BankTransfer;
     private DateTime? _paymentDate = DateTime.Today;
     private string? _reference;
+    private bool _amountTouched;
 
-    private bool IsValid => _amount > 0 && _amount <= MaxAmount && _paymentDate.HasValue;
+    private bool IsAmountValid => _amount > 0 && _amount <= MaxAmount;
+    private string AmountErrorText => _amount <= 0
+        ? "Amount must be greater than zero."
+        : $"Amount cannot exceed {MaxAmount:C}.";
+    private bool IsValid => IsAmountValid && _paymentDate.HasValue && _paymentDate.Value.Date <= DateTime.Today;
 
     protected override void OnParametersSet()
     {
@@ -76,7 +86,12 @@
 
     private void Submit()
     {
-        if (!IsValid) return;
+        _amountTouched = true;
+        if (!IsValid)
+        {
+            Snackbar.Add("Enter a valid amount and a payment date that is not in the future.", Severity.Warning);
+            return;
+        }
 
         var result = new PaymentFormModel
         {

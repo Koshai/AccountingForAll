@@ -38,6 +38,14 @@
             @if (_report is not null)
             {
                 <MudButton Variant="Variant.Outlined"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                           Href="@($"/api/pdfs/reports/balance-sheet?asOf={_asOfDate?.ToString("yyyy-MM-dd")}&includeSampleData={_includeSampleData}")"
+                           Target="_blank"
+                           Size="Size.Small">
+                    Download PDF
+                </MudButton>
+                <MudButton Variant="Variant.Outlined"
                            Color="Color.Default"
                            StartIcon="@Icons.Material.Filled.Print"
                            OnClick="PrintReport"
@@ -84,6 +92,12 @@
                         <span>Generate</span>
                     }
                 </MudButton>
+            </MudItem>
+            <MudItem xs="12" sm="12" md="3" Class="d-flex align-end">
+                <MudSwitch T="bool"
+                           @bind-Value="_includeSampleData"
+                           Color="Color.Warning"
+                           Label="Include tutorial sample data" />
             </MudItem>
         </MudGrid>
     </MudPaper>
@@ -364,6 +378,7 @@ else if (!_loading)
     private DateTime? _asOfDate = DateTime.Today;
     private FinancialReportDto? _report;
     private bool _loading = false;
+    private bool _includeSampleData;
 
     protected override async Task OnInitializedAsync()
     {
@@ -382,7 +397,8 @@ else if (!_loading)
         try
         {
             _report = await ReportService.GetBalanceSheetAsync(
-                DateTime.SpecifyKind(_asOfDate.Value, DateTimeKind.Utc));
+                DateTime.SpecifyKind(_asOfDate.Value, DateTimeKind.Utc),
+                _includeSampleData);
         }
         catch (Exception ex)
         {

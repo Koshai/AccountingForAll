@@ -14,6 +14,7 @@ public class CustomerDto
     public int PaymentTermDays { get; set; }
     public decimal OutstandingBalance { get; set; }
     public bool IsActive { get; set; }
+    public bool IsSampleData { get; set; }
 }
 
 public class CreateCustomerDto

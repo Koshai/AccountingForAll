@@ -2,8 +2,11 @@ using Accounting.Web.Components;
 using Accounting.Infrastructure;
 using MudBlazor.Services;
 using Microsoft.AspNetCore.Authentication;
+using QuestPDF.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
+
+QuestPDF.Settings.License = LicenseType.Community;
 
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();

@@ -4,8 +4,10 @@
 @using Accounting.Infrastructure.Data
 @using Accounting.Infrastructure.Services
 @using Accounting.Domain.Entities
+@using Accounting.Infrastructure.Identity
 @using Microsoft.EntityFrameworkCore
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Identity
 
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject ITenantService TenantService
@@ -13,6 +15,7 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject AuthenticationStateProvider AuthStateProvider
+@inject UserManager<ApplicationUser> UserManager
 
 <PageTitle>Getting Started - LedgerLite</PageTitle>
 
@@ -86,7 +89,7 @@
                            Color="Color.Primary"
                            StartIcon="@(_seeding ? Icons.Material.Filled.HourglassEmpty : Icons.Material.Filled.PlayArrow)"
                            OnClick="LoadSampleCompanyAsync"
-                           Disabled="_seeding"
+                           Disabled="_seeding || _clearing"
                            Size="Size.Medium">
                     @if (_seeding)
                     {
@@ -98,6 +101,24 @@
                     else
                     {
                         <span>@(_sampleLoadStatus is null ? "Load Sample Company" : "Reload Sample Company")</span>
+                    }
+                </MudButton>
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Error"
+                           StartIcon="@(_clearing ? Icons.Material.Filled.HourglassEmpty : Icons.Material.Filled.DeleteSweep)"
+                           OnClick="ClearSampleCompanyAsync"
+                           Disabled="_seeding || _clearing"
+                           Size="Size.Medium">
+                    @if (_clearing)
+                    {
+                        <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                            <MudProgressCircular Color="Color.Error" Indeterminate="true" Size="Size.Small" />
+                            <span>Clearing sample data...</span>
+                        </MudStack>
+                    }
+                    else
+                    {
+                        <span>Clear Sample Data</span>
                     }
                 </MudButton>
             </MudStack>
@@ -172,6 +193,77 @@
         }
     </MudStack>
 
+    @* ── Next Features to Explore ─────────────────────────────────────────── *@
+    <MudPaper Elevation="0" Class="pa-4 rounded-lg mb-8 ll-bento-card">
+        <MudStack Spacing="3">
+            <MudStack Row AlignItems="AlignItems.Center" Spacing="2">
+                <MudIcon Icon="@Icons.Material.Filled.AutoAwesome" Color="Color.Primary" />
+                <MudText Typo="Typo.h6" Style="font-weight: 600;">Next Features to Explore</MudText>
+            </MudStack>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                After the core 11 steps, continue with advanced workflows below.
+            </MudText>
+
+            <MudGrid>
+                <MudItem xs="12" md="3">
+                    <MudPaper Elevation="0" Class="pa-3 rounded ll-elevated">
+                        <MudStack Spacing="1">
+                            <MudText Typo="Typo.subtitle2">Recurring Transactions</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                Automate monthly rent, accruals, and other repeated entries.
+                            </MudText>
+                            <MudButton Variant="Variant.Text" Color="Color.Primary" Href="/recurring" StartIcon="@Icons.Material.Filled.Repeat" Size="Size.Small">
+                                Open Recurring
+                            </MudButton>
+                        </MudStack>
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12" md="3">
+                    <MudPaper Elevation="0" Class="pa-3 rounded ll-elevated">
+                        <MudStack Spacing="1">
+                            <MudText Typo="Typo.subtitle2">Bank Reconciliation</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                Match ledger entries to statement lines and verify differences.
+                            </MudText>
+                            <MudButton Variant="Variant.Text" Color="Color.Primary" Href="/reports/bank-reconciliation" StartIcon="@Icons.Material.Filled.AccountBalanceWallet" Size="Size.Small">
+                                Open Reconciliation
+                            </MudButton>
+                        </MudStack>
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12" md="3">
+                    <MudPaper Elevation="0" Class="pa-3 rounded ll-elevated">
+                        <MudStack Spacing="1">
+                            <MudText Typo="Typo.subtitle2">Budget Tracking</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                Set budget targets for revenue and expenses, then track variance.
+                            </MudText>
+                            <MudButton Variant="Variant.Text" Color="Color.Primary" Href="/reports/budget-tracking" StartIcon="@Icons.Material.Filled.Savings" Size="Size.Small">
+                                Open Budgets
+                            </MudButton>
+                        </MudStack>
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12" md="3">
+                    <MudPaper Elevation="0" Class="pa-3 rounded ll-elevated">
+                        <MudStack Spacing="1">
+                            <MudText Typo="Typo.subtitle2">Tax Reporting</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                Review tax collected vs tax paid and estimate net tax payable.
+                            </MudText>
+                            <MudButton Variant="Variant.Text" Color="Color.Primary" Href="/reports/tax-reporting" StartIcon="@Icons.Material.Filled.ReceiptLong" Size="Size.Small">
+                                Open Tax Report
+                            </MudButton>
+                        </MudStack>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        </MudStack>
+    </MudPaper>
+
     @* ── Completion / CTA Section ─────────────────────────────────────────── *@
     @if (_isAuthenticated)
     {
@@ -226,6 +318,7 @@
 @code {
     private const string _sampleCompanyName = "Sweet Crumbs Bakery";
     private bool _seeding;
+    private bool _clearing;
     private string? _sampleLoadStatus;
     private List<TutorialStep> _steps = [];
     private const int TotalSteps = 11;
@@ -286,8 +379,8 @@
             new TutorialStep(2, "Understand Journal Entries",
                 "Every financial transaction is recorded as a Journal Entry with at least two lines. One line is a 'debit' and another is a 'credit.' They must always be equal — this is called double-entry bookkeeping. Think of it as: money never appears from nothing; it always moves from one place to another.",
                 "When Sweet Crumbs paid $1,200 rent, the system recorded: Debit 'Rent Expense' $1,200 (expense goes up), Credit 'Checking Account' $1,200 (cash goes down).",
-                "Look for JE-00011 — the rent payment. Click it to see how debits and credits balance.",
-                "/journal-entries"),
+                "Look for the entry with description 'Monthly shop rent' — click it to see how debits and credits balance.",
+                "/journal-entries?sample=true"),
 
             new TutorialStep(3, "Meet Your Customers",
                 "Customers are the people or businesses that buy from you. Tracking them lets you see who owes you money and manage payment terms (how long they have to pay).",
@@ -299,13 +392,13 @@
                 "An invoice is a formal bill you send to a customer saying 'you owe me this much.' When you create one, the system automatically records that someone owes you money (Accounts Receivable goes up) and that you've earned income (Revenue goes up).",
                 "INV-00002 to Emily's Wedding Planning for $850 is still unpaid. The system created a journal entry: Debit Accounts Receivable $850, Credit Sales Revenue $850.",
                 "Look at the different statuses: Draft (not yet sent), Sent (waiting for payment), Paid (money received). Try opening INV-00004 — it's a draft you could edit and send.",
-                "/invoices"),
+                "/invoices?sample=true"),
 
             new TutorialStep(5, "Record a Payment",
                 "When a customer pays their invoice, you 'record a payment.' This decreases what they owe you (Accounts Receivable goes down) and increases your cash (Cash goes up).",
                 "Sunrise Cafe paid $375 for INV-00001. The system automatically recorded: Debit Cash $375, Credit Accounts Receivable $375.",
                 "Open INV-00001 (Sunrise Cafe) to see it's marked as Paid. Try clicking 'Record Payment' on INV-00002 (Emily's wedding cake) to practice.",
-                "/invoices"),
+                "/invoices?sample=true"),
 
             new TutorialStep(6, "Manage Your Vendors",
                 "Vendors are the opposite of customers — they're the people and companies YOU buy from. Your bakery buys flour, dairy, and pays for utilities.",
@@ -317,13 +410,13 @@
                 "A bill is the opposite of an invoice — it's someone else billing YOU. When you record a bill, your expenses go up and your 'Accounts Payable' (what you owe) goes up.",
                 "BILL-00002 from Dairy Fresh for $185 in butter, cream, and eggs was recorded as: Debit Cost of Goods Sold $185, Credit Accounts Payable $185.",
                 "Notice BILL-00002 is 'Received' but unpaid. Try creating a new bill to see how it works.",
-                "/bills"),
+                "/bills?sample=true"),
 
             new TutorialStep(8, "Pay a Bill",
                 "When you pay a vendor's bill, your Accounts Payable goes down (you no longer owe them) and your Cash goes down (money left your bank).",
                 "Sweet Crumbs paid Golden Grain $340 for flour. The system recorded: Debit Accounts Payable $340 (debt cleared), Credit Cash $340 (money paid out).",
                 "Open BILL-00001 to see the payment recorded. Try paying BILL-00002 (Dairy Fresh) to practice.",
-                "/bills"),
+                "/bills?sample=true"),
 
             new TutorialStep(9, "Run a Profit & Loss Report",
                 "The Profit & Loss report (also called Income Statement) answers the big question: 'Did my bakery make money or lose money this month?' It's simple: Revenue minus Expenses equals your Net Profit or Loss.",
@@ -354,18 +447,10 @@
         try
         {
             await using var db = await DbFactory.CreateDbContextAsync();
+            var tenantId = await ResolveCurrentUserTenantIdAsync();
+            TenantService.SetCurrentTenantId(tenantId);
 
-            var tenant = await db.Tenants
-                .FirstOrDefaultAsync(t => t.CompanyName == _sampleCompanyName);
-
-            if (tenant is null)
-            {
-                tenant = await TenantService.CreateTenantAsync(_sampleCompanyName);
-            }
-
-            TenantService.SetCurrentTenantId(tenant.Id);
-
-            var seeded = await SampleCompanySeeder.SeedSampleCompanyAsync(db, tenant.Id);
+            var seeded = await SampleCompanySeeder.SeedSampleCompanyAsync(db, tenantId);
 
             _sampleLoadStatus = seeded ? "success" : "already";
             Snackbar.Add(seeded ? "Sample company loaded successfully!" : "Sample company was already loaded.", Severity.Success);
@@ -379,6 +464,48 @@
             _seeding = false;
             StateHasChanged();
         }
+    }
+
+    private async Task ClearSampleCompanyAsync()
+    {
+        _clearing = true;
+        StateHasChanged();
+
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var tenantId = await ResolveCurrentUserTenantIdAsync();
+            TenantService.SetCurrentTenantId(tenantId);
+
+            var affected = await SampleCompanySeeder.ClearSampleCompanyAsync(db, tenantId);
+            _sampleLoadStatus = null;
+            Snackbar.Add(
+                affected > 0 ? "Sample tutorial data cleared." : "No sample tutorial data found to clear.",
+                Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Failed to clear sample data: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _clearing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task<Guid> ResolveCurrentUserTenantIdAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var userName = authState.User.Identity?.Name;
+
+        if (string.IsNullOrWhiteSpace(userName))
+            throw new InvalidOperationException("No authenticated user found.");
+
+        var user = await UserManager.FindByNameAsync(userName)
+            ?? throw new InvalidOperationException("Authenticated user record was not found.");
+
+        return user.TenantId;
     }
 
     private static string GetStepBorderStyle(int stepNumber)

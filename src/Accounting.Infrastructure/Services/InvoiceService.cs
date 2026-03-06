@@ -50,9 +50,43 @@ public class InvoiceService : IInvoiceService
 
     public async Task<InvoiceDto> CreateInvoiceAsync(CreateInvoiceDto dto, CancellationToken ct = default)
     {
+        var issueDate = DateTimeUtcHelper.EnsureUtc(dto.IssueDate);
+        var dueDate = DateTimeUtcHelper.EnsureUtc(dto.DueDate);
+
+        if (dueDate < issueDate)
+            throw new InvalidOperationException("Due date must be on or after issue date.");
+        if (dto.TaxRate < 0 || dto.TaxRate > 100)
+            throw new InvalidOperationException("Tax rate must be between 0 and 100.");
+        if (dto.DiscountAmount < 0)
+            throw new InvalidOperationException("Discount amount cannot be negative.");
+        if (dto.Lines is null || dto.Lines.Count == 0)
+            throw new InvalidOperationException("Invoice must include at least one line item.");
+
+        if (dto.Lines.Any(l => string.IsNullOrWhiteSpace(l.Description)))
+            throw new InvalidOperationException("Each invoice line must have a description.");
+        if (dto.Lines.Any(l => l.Quantity <= 0))
+            throw new InvalidOperationException("Invoice line quantity must be greater than zero.");
+        if (dto.Lines.Any(l => l.UnitPrice < 0))
+            throw new InvalidOperationException("Invoice line unit price cannot be negative.");
+
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var customer = await db.Customers.FindAsync([dto.CustomerId], ct)
             ?? throw new KeyNotFoundException($"Customer with id {dto.CustomerId} not found.");
+
+        var selectedAccountIds = dto.Lines
+            .Where(l => l.AccountId.HasValue)
+            .Select(l => l.AccountId!.Value)
+            .Distinct()
+            .ToList();
+        if (selectedAccountIds.Count > 0)
+        {
+            var validAccountIds = await db.Accounts
+                .Where(a => selectedAccountIds.Contains(a.Id))
+                .Select(a => a.Id)
+                .ToListAsync(ct);
+            if (selectedAccountIds.Except(validAccountIds).Any())
+                throw new InvalidOperationException("One or more invoice line accounts are invalid for this company.");
+        }
 
         var invoiceNumber = await GetNextInvoiceNumberAsync(ct);
 
@@ -66,6 +100,8 @@ public class InvoiceService : IInvoiceService
         }).ToList();
 
         var subTotal = lines.Sum(l => l.Amount);
+        if (dto.DiscountAmount > subTotal)
+            throw new InvalidOperationException("Discount amount cannot exceed invoice subtotal.");
         var taxAmount = Math.Round(subTotal * dto.TaxRate / 100m, 2);
         var totalAmount = subTotal + taxAmount - dto.DiscountAmount;
 
@@ -73,8 +109,8 @@ public class InvoiceService : IInvoiceService
         {
             InvoiceNumber = invoiceNumber,
             CustomerId = dto.CustomerId,
-            IssueDate = dto.IssueDate,
-            DueDate = dto.DueDate,
+            IssueDate = issueDate,
+            DueDate = dueDate,
             SubTotal = subTotal,
             TaxRate = dto.TaxRate,
             TaxAmount = taxAmount,
@@ -121,6 +157,8 @@ public class InvoiceService : IInvoiceService
 
     public async Task RecordPaymentAsync(int invoiceId, decimal amount, PaymentMethod method, DateTime paymentDate, CancellationToken ct = default)
     {
+        paymentDate = DateTimeUtcHelper.EnsureUtc(paymentDate);
+
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var invoice = await db.Invoices
             .Include(i => i.JournalEntry)
@@ -342,6 +380,12 @@ public class InvoiceService : IInvoiceService
         BalanceDue = invoice.BalanceDue,
         Status = invoice.Status,
         Notes = invoice.Notes,
+        LastEmailAttemptAt = invoice.LastEmailAttemptAt,
+        LastEmailSentAt = invoice.LastEmailSentAt,
+        LastEmailRecipient = invoice.LastEmailRecipient,
+        LastEmailStatus = invoice.LastEmailStatus,
+        LastEmailError = invoice.LastEmailError,
+        EmailSendCount = invoice.EmailSendCount,
         Lines = invoice.Lines.Select(l => new InvoiceLineDto
         {
             Id = l.Id,

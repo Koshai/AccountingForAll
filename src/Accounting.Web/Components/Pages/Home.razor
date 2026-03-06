@@ -35,6 +35,11 @@ else if (_dashboard is not null)
             Refresh
         </MudButton>
     </MudStack>
+    <MudSwitch T="bool"
+               @bind-Value="_includeSampleData"
+               Color="Color.Warning"
+               Label="Include tutorial sample data in dashboard"
+               Class="mb-3" />
 
     <LearnPanel Title="Welcome to LedgerLite — Accounting Made Simple" StartExpanded="true">
         <MudStack Spacing="2">
@@ -402,6 +407,7 @@ else if (_dashboard is not null)
 
     private bool _loading = true;
     private DashboardDto? _dashboard;
+    private bool _includeSampleData;
 
     private string[]? _chartLabels;
     private List<ChartSeries<double>> _chartSeries = [];
@@ -420,7 +426,7 @@ else if (_dashboard is not null)
         _loading = true;
         try
         {
-            _dashboard = await ReportService.GetDashboardAsync();
+            _dashboard = await ReportService.GetDashboardAsync(_includeSampleData);
             BuildChartData();
         }
         catch (Exception ex)

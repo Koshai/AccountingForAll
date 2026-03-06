@@ -1,0 +1,280 @@
+@page "/reports/bank-reconciliation"
+@rendermode InteractiveServer
+
+@using Accounting.Application.DTOs
+@using Accounting.Application.Interfaces
+@using Accounting.Domain.Enums
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize]
+
+@inject IChartOfAccountsService AccountService
+@inject IReportService ReportService
+@inject ISnackbar Snackbar
+
+<PageTitle>Bank Reconciliation - LedgerLite</PageTitle>
+
+<MudStack Spacing="4">
+    <MudStack Spacing="0">
+        <MudText Typo="Typo.h5" Class="fw-bold">Bank Reconciliation</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">
+            Match your cash/bank ledger transactions with your bank statement to confirm balances.
+        </MudText>
+    </MudStack>
+
+    <LearnPanel Title="Learn: What is bank reconciliation?" StartExpanded="false">
+        <MudStack Spacing="2">
+            <MudText Typo="Typo.body2">
+                Bank reconciliation compares your <strong>book balance</strong> to your <strong>statement balance</strong>.
+                You clear transactions that appear on the statement and investigate any remaining difference.
+            </MudText>
+            <MudAlert Severity="Severity.Info" Variant="Variant.Text" Dense="true">
+                Standard workflow: pick account and period, enter statement ending balance, clear matching entries, then verify difference is $0.00.
+            </MudAlert>
+        </MudStack>
+    </LearnPanel>
+
+    <MudPaper Elevation="0" Class="pa-4 ll-bento-card">
+        <MudGrid>
+            <MudItem xs="12" sm="6" md="4">
+                <MudSelect T="int?"
+                           @bind-Value="_selectedAccountId"
+                           Label="Cash/Bank Account"
+                           Required="true"
+                           RequiredError="Account is required"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense">
+                    <MudSelectItem T="int?" Value="null">-- Select account --</MudSelectItem>
+                    @foreach (var account in _cashAccounts)
+                    {
+                        <MudSelectItem T="int?" Value="@((int?)account.Id)">
+                            @($"{account.AccountNumber} - {account.Name}")
+                        </MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+
+            <MudItem xs="12" sm="6" md="2">
+                <MudDatePicker Label="From"
+                               @bind-Date="_fromDate"
+                               Required="true"
+                               RequiredError="From date is required"
+                               DateFormat="MM/dd/yyyy"
+                               Variant="Variant.Outlined"
+                               Margin="Margin.Dense" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6" md="2">
+                <MudDatePicker Label="To"
+                               @bind-Date="_toDate"
+                               Required="true"
+                               RequiredError="To date is required"
+                               DateFormat="MM/dd/yyyy"
+                               Variant="Variant.Outlined"
+                               Margin="Margin.Dense" />
+            </MudItem>
+
+            <MudItem xs="12" sm="6" md="2">
+                <MudNumericField T="decimal"
+                                 @bind-Value="_statementEndingBalance"
+                                 Label="Statement Ending"
+                                 Variant="Variant.Outlined"
+                                 Margin="Margin.Dense" />
+            </MudItem>
+
+            <MudItem xs="12" sm="12" md="2">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           FullWidth="true"
+                           StartIcon="@Icons.Material.Filled.CompareArrows"
+                           OnClick="LoadReconciliationAsync"
+                           Disabled="@(_selectedAccountId is null || _loading)">
+                    @if (_loading)
+                    {
+                        <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                        <span>Loading...</span>
+                    }
+                    else
+                    {
+                        <span>Start</span>
+                    }
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+        @if (!IsDateRangeValid)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                'To' date must be on or after 'From' date.
+            </MudAlert>
+        }
+    </MudPaper>
+
+    @if (_ledger is not null)
+    {
+        <MudPaper Elevation="0" Class="pa-4 ll-bento-card">
+            <MudGrid>
+                <MudItem xs="12" md="3">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Book Closing Balance</MudText>
+                    <MudText Typo="Typo.h6">@_ledger.ClosingBalance.ToString("C")</MudText>
+                </MudItem>
+                <MudItem xs="12" md="3">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Cleared Book Balance</MudText>
+                    <MudText Typo="Typo.h6">@ClearedBookBalance.ToString("C")</MudText>
+                </MudItem>
+                <MudItem xs="12" md="3">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Statement Ending Balance</MudText>
+                    <MudText Typo="Typo.h6">@_statementEndingBalance.ToString("C")</MudText>
+                </MudItem>
+                <MudItem xs="12" md="3">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Difference</MudText>
+                    <MudText Typo="Typo.h6" Color="@(Difference == 0 ? Color.Success : Color.Error)">
+                        @Difference.ToString("C")
+                    </MudText>
+                </MudItem>
+            </MudGrid>
+
+            @if (Difference == 0)
+            {
+                <MudAlert Severity="Severity.Success" Dense="true" Class="mt-3">
+                    Reconciliation balanced. Cleared transactions match the statement ending balance.
+                </MudAlert>
+            }
+            else
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                    Reconciliation is not balanced yet. Keep matching statement transactions until difference is $0.00.
+                </MudAlert>
+            }
+        </MudPaper>
+
+        <MudPaper Elevation="0" Class="pa-4 ll-bento-card">
+            <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
+                <MudText Typo="Typo.h6">Statement Matching</MudText>
+                <MudStack Row="true" Spacing="1">
+                    <MudButton Variant="Variant.Text" OnClick="@(() => SetAllCleared(true))">Mark All Cleared</MudButton>
+                    <MudButton Variant="Variant.Text" OnClick="@(() => SetAllCleared(false))">Clear All Marks</MudButton>
+                </MudStack>
+            </MudStack>
+
+            <MudTable Items="_transactions" Dense="true" Hover="true">
+                <HeaderContent>
+                    <MudTh>Cleared</MudTh>
+                    <MudTh>Date</MudTh>
+                    <MudTh>Entry #</MudTh>
+                    <MudTh>Description</MudTh>
+                    <MudTh style="text-align:right">Debit</MudTh>
+                    <MudTh style="text-align:right">Credit</MudTh>
+                    <MudTh style="text-align:right">Running Balance</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>
+                        <MudCheckBox T="bool" @bind-Value="context.IsCleared" />
+                    </MudTd>
+                    <MudTd>@context.Tx.Date.ToString("MMM d, yyyy")</MudTd>
+                    <MudTd>@context.Tx.EntryNumber</MudTd>
+                    <MudTd>@context.Tx.Description</MudTd>
+                    <MudTd style="text-align:right">@context.Tx.Debit.ToString("C")</MudTd>
+                    <MudTd style="text-align:right">@context.Tx.Credit.ToString("C")</MudTd>
+                    <MudTd style="text-align:right">@context.Tx.RunningBalance.ToString("C")</MudTd>
+                </RowTemplate>
+                <NoRecordsContent>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">
+                        No posted transactions for the selected period.
+                    </MudText>
+                </NoRecordsContent>
+            </MudTable>
+        </MudPaper>
+    }
+</MudStack>
+
+@code {
+    private List<AccountDto> _cashAccounts = [];
+    private int? _selectedAccountId;
+    private DateTime? _fromDate = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime? _toDate = DateTime.Today;
+    private decimal _statementEndingBalance;
+    private GeneralLedgerDto? _ledger;
+    private readonly List<ReconciliationTransactionRow> _transactions = [];
+    private bool _loading;
+    private bool IsDateRangeValid => !_fromDate.HasValue || !_toDate.HasValue || _toDate.Value.Date >= _fromDate.Value.Date;
+
+    private decimal ClearedBookBalance =>
+        (_ledger?.OpeningBalance ?? 0m) + _transactions
+            .Where(t => t.IsCleared)
+            .Sum(t => t.Tx.Debit - t.Tx.Credit);
+
+    private decimal Difference => _statementEndingBalance - ClearedBookBalance;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAccountsAsync();
+    }
+
+    private async Task LoadAccountsAsync()
+    {
+        try
+        {
+            _cashAccounts = (await AccountService.GetAllAccountsAsync())
+                .Where(a => a.IsActive
+                    && a.AccountType == AccountType.Asset
+                    && (a.Name.Contains("cash", StringComparison.OrdinalIgnoreCase)
+                        || a.Name.Contains("bank", StringComparison.OrdinalIgnoreCase)
+                        || a.Name.Contains("checking", StringComparison.OrdinalIgnoreCase)
+                        || a.Name.Contains("savings", StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(a => a.AccountNumber)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForLoad(ex, "Bank accounts"), Severity.Error);
+        }
+    }
+
+    private async Task LoadReconciliationAsync()
+    {
+        if (_selectedAccountId is null || !_fromDate.HasValue || !_toDate.HasValue)
+        {
+            Snackbar.Add("Select account and date range first.", Severity.Warning);
+            return;
+        }
+        if (!IsDateRangeValid)
+        {
+            Snackbar.Add("'To' date must be on or after 'From' date.", Severity.Warning);
+            return;
+        }
+
+        _loading = true;
+        try
+        {
+            _ledger = await ReportService.GetGeneralLedgerAsync(
+                _selectedAccountId.Value,
+                _fromDate.Value,
+                _toDate.Value);
+
+            _transactions.Clear();
+            _transactions.AddRange(_ledger.Transactions.Select(t => new ReconciliationTransactionRow { Tx = t }));
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForLoad(ex, "Reconciliation data"), Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void SetAllCleared(bool isCleared)
+    {
+        foreach (var row in _transactions)
+            row.IsCleared = isCleared;
+    }
+
+    private class ReconciliationTransactionRow
+    {
+        public LedgerTransactionDto Tx { get; set; } = new();
+        public bool IsCleared { get; set; }
+    }
+}

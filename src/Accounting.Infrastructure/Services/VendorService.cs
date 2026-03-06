@@ -9,6 +9,7 @@ namespace Accounting.Infrastructure.Services;
 
 public class VendorService : IVendorService
 {
+    private const string SampleMarker = "[SampleData:SweetCrumbs]";
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
 
     public VendorService(IDbContextFactory<AppDbContext> dbFactory)
@@ -118,6 +119,7 @@ public class VendorService : IVendorService
         Country = vendor.Country,
         PaymentTermDays = vendor.PaymentTermDays,
         OutstandingBalance = outstandingBalance,
-        IsActive = vendor.IsActive
+        IsActive = vendor.IsActive,
+        IsSampleData = (vendor.Notes ?? string.Empty).Contains(SampleMarker, StringComparison.OrdinalIgnoreCase)
     };
 }

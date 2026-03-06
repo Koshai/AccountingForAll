@@ -38,6 +38,15 @@
             @if (_report is not null)
             {
                 <MudButton Variant="Variant.Outlined"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                           Href="@($"/api/pdfs/reports/profit-loss?from={_fromDate?.ToString("yyyy-MM-dd")}&to={_toDate?.ToString("yyyy-MM-dd")}&includeSampleData={_includeSampleData}")"
+                           Target="_blank"
+                           Size="Size.Small"
+                           Class="no-print">
+                    Download PDF
+                </MudButton>
+                <MudButton Variant="Variant.Outlined"
                            Color="Color.Default"
                            StartIcon="@Icons.Material.Filled.Print"
                            OnClick="PrintReport"
@@ -92,6 +101,12 @@
                         <span>Generate</span>
                     }
                 </MudButton>
+            </MudItem>
+            <MudItem xs="12" sm="12">
+                <MudSwitch T="bool"
+                           @bind-Value="_includeSampleData"
+                           Color="Color.Warning"
+                           Label="Include tutorial sample data" />
             </MudItem>
         </MudGrid>
     </MudPaper>
@@ -311,6 +326,8 @@ else if (!_loading)
     private DateTime? _toDate = DateTime.Today;
     private FinancialReportDto? _report;
     private bool _loading = false;
+    private bool _includeSampleData;
+    private bool IsDateRangeValid => !_fromDate.HasValue || !_toDate.HasValue || _fromDate.Value.Date <= _toDate.Value.Date;
 
     protected override async Task OnInitializedAsync()
     {
@@ -324,13 +341,19 @@ else if (!_loading)
             Snackbar.Add("Please select both a start and end date.", Severity.Warning);
             return;
         }
+        if (!IsDateRangeValid)
+        {
+            Snackbar.Add("Start date must be on or before end date.", Severity.Warning);
+            return;
+        }
 
         _loading = true;
         try
         {
             _report = await ReportService.GetProfitAndLossAsync(
                 DateTime.SpecifyKind(_fromDate.Value, DateTimeKind.Utc),
-                DateTime.SpecifyKind(_toDate.Value, DateTimeKind.Utc));
+                DateTime.SpecifyKind(_toDate.Value, DateTimeKind.Utc),
+                _includeSampleData);
         }
         catch (Exception ex)
         {

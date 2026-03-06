@@ -20,6 +20,12 @@ public class InvoiceDto
     public InvoiceStatus Status { get; set; }
     public string StatusName => Status.ToString();
     public string? Notes { get; set; }
+    public DateTime? LastEmailAttemptAt { get; set; }
+    public DateTime? LastEmailSentAt { get; set; }
+    public string? LastEmailRecipient { get; set; }
+    public string? LastEmailStatus { get; set; }
+    public string? LastEmailError { get; set; }
+    public int EmailSendCount { get; set; }
     public List<InvoiceLineDto> Lines { get; set; } = [];
 }
 

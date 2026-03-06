@@ -28,6 +28,8 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<BillLine> BillLines => Set<BillLine>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<FiscalPeriod> FiscalPeriods => Set<FiscalPeriod>();
+    public DbSet<RecurringTemplate> RecurringTemplates => Set<RecurringTemplate>();
+    public DbSet<Budget> Budgets => Set<Budget>();
 
     private Guid CurrentTenantId => _tenantService.GetCurrentTenantId();
 
@@ -44,6 +46,8 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<Bill>().HasQueryFilter(e => e.TenantId == CurrentTenantId);
         builder.Entity<Payment>().HasQueryFilter(e => e.TenantId == CurrentTenantId);
         builder.Entity<FiscalPeriod>().HasQueryFilter(e => e.TenantId == CurrentTenantId);
+        builder.Entity<RecurringTemplate>().HasQueryFilter(e => e.TenantId == CurrentTenantId);
+        builder.Entity<Budget>().HasQueryFilter(e => e.TenantId == CurrentTenantId);
 
         // --- Tenant ---
         builder.Entity<Tenant>(e =>
@@ -120,6 +124,9 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
         {
             e.HasIndex(i => new { i.TenantId, i.InvoiceNumber }).IsUnique();
             e.Property(i => i.InvoiceNumber).HasMaxLength(20).IsRequired();
+            e.Property(i => i.LastEmailRecipient).HasMaxLength(200);
+            e.Property(i => i.LastEmailStatus).HasMaxLength(20);
+            e.Property(i => i.LastEmailError).HasMaxLength(1000);
             e.Property(i => i.SubTotal).HasPrecision(18, 2);
             e.Property(i => i.TaxRate).HasPrecision(5, 2);
             e.Property(i => i.TaxAmount).HasPrecision(18, 2);
@@ -187,6 +194,29 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>
         {
             e.HasIndex(f => new { f.TenantId, f.FiscalYear, f.PeriodNumber }).IsUnique();
             e.Property(f => f.Name).HasMaxLength(50).IsRequired();
+        });
+
+        // --- Recurring Template ---
+        builder.Entity<RecurringTemplate>(e =>
+        {
+            e.Property(r => r.Name).HasMaxLength(200).IsRequired();
+            e.Property(r => r.PayloadJson).HasColumnType("text").IsRequired();
+            e.Property(r => r.LastError).HasMaxLength(1000);
+            e.Property(r => r.CreatedBy).HasMaxLength(200);
+            e.HasIndex(r => new { r.TenantId, r.Status, r.NextRunAt });
+        });
+
+        // --- Budget ---
+        builder.Entity<Budget>(e =>
+        {
+            e.Property(b => b.Amount).HasPrecision(18, 2);
+            e.Property(b => b.Notes).HasMaxLength(500);
+            e.Property(b => b.CreatedBy).HasMaxLength(200);
+            e.HasIndex(b => new { b.TenantId, b.AccountId, b.PeriodStart, b.PeriodEnd }).IsUnique();
+            e.HasOne(b => b.Account)
+                .WithMany()
+                .HasForeignKey(b => b.AccountId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 

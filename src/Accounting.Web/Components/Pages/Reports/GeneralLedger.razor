@@ -43,6 +43,14 @@
             @if (_ledger is not null)
             {
                 <MudButton Variant="Variant.Outlined"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                           Href="@($"/api/pdfs/reports/general-ledger?accountId={_ledger.AccountId}&from={_fromDate?.ToString("yyyy-MM-dd")}&to={_toDate?.ToString("yyyy-MM-dd")}&includeSampleData={_includeSampleData}")"
+                           Target="_blank"
+                           Size="Size.Small">
+                    Download PDF
+                </MudButton>
+                <MudButton Variant="Variant.Outlined"
                            Color="Color.Default"
                            StartIcon="@Icons.Material.Filled.Print"
                            OnClick="PrintLedger"
@@ -113,6 +121,12 @@
                         <span>View Ledger</span>
                     }
                 </MudButton>
+            </MudItem>
+            <MudItem xs="12" sm="12" md="12">
+                <MudSwitch T="bool"
+                           @bind-Value="_includeSampleData"
+                           Color="Color.Warning"
+                           Label="Include tutorial sample data" />
             </MudItem>
         </MudGrid>
     </MudPaper>
@@ -331,6 +345,8 @@ else if (!_loading && !_accountsLoading)
     private DateTime? _fromDate = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
     private DateTime? _toDate = DateTime.Today;
     private GeneralLedgerDto? _ledger;
+    private bool _includeSampleData;
+    private bool IsDateRangeValid => !_fromDate.HasValue || !_toDate.HasValue || _fromDate.Value.Date <= _toDate.Value.Date;
 
     protected override async Task OnInitializedAsync()
     {
@@ -361,6 +377,11 @@ else if (!_loading && !_accountsLoading)
             Snackbar.Add("Please select a date range.", Severity.Warning);
             return;
         }
+        if (!IsDateRangeValid)
+        {
+            Snackbar.Add("From date must be on or before to date.", Severity.Warning);
+            return;
+        }
 
         _loading = true;
         _ledger = null;
@@ -369,7 +390,8 @@ else if (!_loading && !_accountsLoading)
             _ledger = await ReportService.GetGeneralLedgerAsync(
                 _selectedAccountId.Value,
                 DateTime.SpecifyKind(_fromDate.Value, DateTimeKind.Utc),
-                DateTime.SpecifyKind(_toDate.Value, DateTimeKind.Utc));
+                DateTime.SpecifyKind(_toDate.Value, DateTimeKind.Utc),
+                _includeSampleData);
         }
         catch (Exception ex)
         {

@@ -107,6 +107,7 @@ else
                         <MudDatePicker Label="Bill Date"
                                        @bind-Date="_billDate"
                                        Required="true"
+                                       RequiredError="Bill date is required"
                                        DateFormat="MM/dd/yyyy"
                                        Variant="Variant.Outlined"
                                        Disabled="@IsViewMode" />
@@ -116,6 +117,7 @@ else
                         <MudDatePicker Label="Due Date"
                                        @bind-Date="_dueDate"
                                        Required="true"
+                                       RequiredError="Due date is required"
                                        DateFormat="MM/dd/yyyy"
                                        Variant="Variant.Outlined"
                                        Disabled="@IsViewMode" />
@@ -204,7 +206,7 @@ else
                                     <MudNumericField T="decimal"
                                                      Value="context.Quantity"
                                                      ValueChanged="@(v => { context.Quantity = v; RecalculateTotals(0); })"
-                                                     Min="0"
+                                                     Min="0.01m"
                                                      Format="G29"
                                                      Variant="Variant.Outlined"
                                                      Margin="Margin.Dense" />
@@ -322,6 +324,14 @@ else
                 @if (IsViewMode && _bill is not null)
                 {
                     <MudStack Spacing="2">
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                                   FullWidth="true"
+                                   Href="@($"/api/pdfs/bills/{_bill.Id}")"
+                                   Target="_blank">
+                            Download PDF
+                        </MudButton>
                         @if (_bill.Status == BillStatus.Draft)
                         {
                             <MudButton Variant="Variant.Filled"
@@ -459,6 +469,18 @@ else
                             Select a vendor and add at least one line item to save.
                         </MudAlert>
                     }
+                    @if (!IsDateRangeValid)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                            Due date must be on or after bill date.
+                        </MudAlert>
+                    }
+                    @if (!AreLinesValid)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                            Each line needs description, quantity greater than zero, and non-negative unit price.
+                        </MudAlert>
+                    }
                 }
             </MudPaper>
         </MudItem>
@@ -500,8 +522,14 @@ else
     private decimal Subtotal => _lines.Sum(l => l.Quantity * l.UnitPrice);
     private decimal TaxAmount => Math.Round(Subtotal * _taxRate / 100, 2);
     private decimal Total => Subtotal + TaxAmount;
-    private bool CanSave => _selectedVendor is not null && _billDate.HasValue && _dueDate.HasValue
-        && _lines.Any(l => !string.IsNullOrWhiteSpace(l.Description));
+    private bool IsDateRangeValid => _billDate.HasValue && _dueDate.HasValue && _dueDate.Value >= _billDate.Value;
+    private bool AreLinesValid => _lines.Count > 0
+        && _lines.All(l => !string.IsNullOrWhiteSpace(l.Description) && l.Quantity > 0 && l.UnitPrice >= 0);
+    private bool CanSave => _selectedVendor is not null
+        && _billDate.HasValue
+        && _dueDate.HasValue
+        && IsDateRangeValid
+        && AreLinesValid;
 
     private int? _lastLoadedId = int.MinValue;
 
@@ -562,7 +590,8 @@ else
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Error loading bill: {ex.Message}", Severity.Error);
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForLoad(ex, "Bill"), Severity.Error);
         }
         finally
         {
@@ -592,7 +621,11 @@ else
 
     private async Task SaveAsync()
     {
-        if (!CanSave) return;
+        if (!CanSave)
+        {
+            Snackbar.Add("Fix validation issues before saving the bill.", Severity.Warning);
+            return;
+        }
 
         _saving = true;
         try
@@ -623,7 +656,8 @@ else
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Error saving bill: {ex.Message}", Severity.Error);
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForSave(ex, "Bill"), Severity.Error);
         }
         finally
         {
@@ -642,7 +676,8 @@ else
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Error updating bill: {ex.Message}", Severity.Error);
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForAction(ex, "Receive bill"), Severity.Error);
         }
         finally
         {
@@ -662,7 +697,8 @@ else
         }
         catch (Exception ex)
         {
-            Snackbar.Add($"Error voiding bill: {ex.Message}", Severity.Error);
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForAction(ex, "Void bill"), Severity.Error);
         }
         finally
         {
@@ -704,7 +740,8 @@ else
             }
             catch (Exception ex)
             {
-                Snackbar.Add($"Error recording payment: {ex.Message}", Severity.Error);
+                Console.Error.WriteLine(ex);
+                Snackbar.Add(UserErrorMessage.ForAction(ex, "Record payment"), Severity.Error);
             }
             finally
             {

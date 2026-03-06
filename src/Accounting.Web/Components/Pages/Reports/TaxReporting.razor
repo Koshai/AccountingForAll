@@ -1,0 +1,174 @@
+@page "/reports/tax-reporting"
+@rendermode InteractiveServer
+
+@using Accounting.Application.DTOs
+@using Accounting.Application.Interfaces
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize]
+
+@inject IReportService ReportService
+@inject ISnackbar Snackbar
+
+<PageTitle>Tax Reporting - LedgerLite</PageTitle>
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-5">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+        <MudIcon Icon="@Icons.Material.Filled.ReceiptLong" Color="Color.Primary" Style="font-size: 2rem;" />
+        <div>
+            <MudText Typo="Typo.h4" Class="font-weight-bold">Tax Reporting</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Sales tax summary for filing and review</MudText>
+        </div>
+    </MudStack>
+</MudStack>
+
+<MudPaper Elevation="0" Class="pa-4 rounded-lg mb-5 ll-bento-card">
+    <MudGrid>
+        <MudItem xs="12" sm="4">
+            <MudDatePicker Label="From Date"
+                           @bind-Date="_fromDate"
+                           Required="true"
+                           RequiredError="From date is required"
+                           DateFormat="MM/dd/yyyy"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense" />
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudDatePicker Label="To Date"
+                           @bind-Date="_toDate"
+                           Required="true"
+                           RequiredError="To date is required"
+                           DateFormat="MM/dd/yyyy"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense" />
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       FullWidth="true"
+                       StartIcon="@Icons.Material.Filled.Calculate"
+                       OnClick="GenerateAsync"
+                       Disabled="_loading">
+                @if (_loading)
+                {
+                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                    <span>Generating...</span>
+                }
+                else
+                {
+                    <span>Generate Tax Report</span>
+                }
+            </MudButton>
+        </MudItem>
+        <MudItem xs="12">
+            <MudSwitch T="bool"
+                       @bind-Value="_includeSampleData"
+                       Color="Color.Warning"
+                       Label="Include tutorial sample data" />
+        </MudItem>
+    </MudGrid>
+    @if (!IsDateRangeValid)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+            From date must be on or before To date.
+        </MudAlert>
+    }
+</MudPaper>
+
+@if (_report is not null)
+{
+    <MudGrid Class="mb-4">
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="pa-4 rounded-lg ll-elevated">
+                <MudText Typo="Typo.caption" Color="Color.Secondary">Taxable Sales</MudText>
+                <MudText Typo="Typo.h5" Class="font-weight-bold">@_report.TaxableSales.ToString("C")</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="pa-4 rounded-lg ll-elevated">
+                <MudText Typo="Typo.caption" Color="Color.Secondary">Sales Tax Collected</MudText>
+                <MudText Typo="Typo.h5" Class="font-weight-bold" Style="color: var(--mud-palette-success);">@_report.SalesTaxCollected.ToString("C")</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="pa-4 rounded-lg ll-elevated">
+                <MudText Typo="Typo.caption" Color="Color.Secondary">Purchase Tax Paid</MudText>
+                <MudText Typo="Typo.h5" Class="font-weight-bold" Style="color: var(--mud-palette-info);">@_report.PurchaseTaxPaid.ToString("C")</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="pa-4 rounded-lg ll-elevated">
+                <MudText Typo="Typo.caption" Color="Color.Secondary">Net Tax Payable</MudText>
+                <MudText Typo="Typo.h5" Class="font-weight-bold" Style="@($"color: {(_report.NetTaxPayable >= 0 ? "var(--mud-palette-warning)" : "var(--mud-palette-success)")};")">
+                    @_report.NetTaxPayable.ToString("C")
+                </MudText>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    <MudPaper Elevation="0" Class="pa-4 rounded-lg ll-bento-card">
+        <MudText Typo="Typo.h6" Class="mb-3">Monthly Breakdown</MudText>
+        <MudTable Items="_report.MonthlyBreakdown" Dense="true" Hover="true" Striped="true">
+            <HeaderContent>
+                <MudTh>Month</MudTh>
+                <MudTh Class="text-right">Taxable Sales</MudTh>
+                <MudTh Class="text-right">Sales Tax Collected</MudTh>
+                <MudTh Class="text-right">Taxable Purchases</MudTh>
+                <MudTh Class="text-right">Purchase Tax Paid</MudTh>
+                <MudTh Class="text-right">Net Tax Payable</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.Month</MudTd>
+                <MudTd Class="text-right">@context.TaxableSales.ToString("C")</MudTd>
+                <MudTd Class="text-right">@context.SalesTaxCollected.ToString("C")</MudTd>
+                <MudTd Class="text-right">@context.TaxablePurchases.ToString("C")</MudTd>
+                <MudTd Class="text-right">@context.PurchaseTaxPaid.ToString("C")</MudTd>
+                <MudTd Class="text-right">@context.NetTaxPayable.ToString("C")</MudTd>
+            </RowTemplate>
+        </MudTable>
+    </MudPaper>
+}
+
+@code {
+    private DateTime? _fromDate = new(DateTime.UtcNow.Year, 1, 1);
+    private DateTime? _toDate = DateTime.UtcNow.Date;
+    private bool _includeSampleData;
+    private bool _loading;
+    private TaxReportDto? _report;
+    private bool IsDateRangeValid => !_fromDate.HasValue || !_toDate.HasValue || _fromDate.Value.Date <= _toDate.Value.Date;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await GenerateAsync();
+    }
+
+    private async Task GenerateAsync()
+    {
+        if (!_fromDate.HasValue || !_toDate.HasValue)
+        {
+            Snackbar.Add("Please select both from and to dates.", Severity.Warning);
+            return;
+        }
+
+        if (!IsDateRangeValid)
+        {
+            Snackbar.Add("From date cannot be after to date.", Severity.Warning);
+            return;
+        }
+
+        _loading = true;
+        try
+        {
+            _report = await ReportService.GetTaxReportAsync(_fromDate.Value, _toDate.Value, _includeSampleData);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            Snackbar.Add(UserErrorMessage.ForLoad(ex, "Tax report"), Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

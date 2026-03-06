@@ -44,3 +44,25 @@ public class LedgerTransactionDto
     public decimal Credit { get; set; }
     public decimal RunningBalance { get; set; }
 }
+
+public class TaxReportDto
+{
+    public DateTime FromDate { get; set; }
+    public DateTime ToDate { get; set; }
+    public decimal TaxableSales { get; set; }
+    public decimal SalesTaxCollected { get; set; }
+    public decimal TaxablePurchases { get; set; }
+    public decimal PurchaseTaxPaid { get; set; }
+    public decimal NetTaxPayable => SalesTaxCollected - PurchaseTaxPaid;
+    public List<TaxReportMonthDto> MonthlyBreakdown { get; set; } = [];
+}
+
+public class TaxReportMonthDto
+{
+    public string Month { get; set; } = string.Empty;
+    public decimal TaxableSales { get; set; }
+    public decimal SalesTaxCollected { get; set; }
+    public decimal TaxablePurchases { get; set; }
+    public decimal PurchaseTaxPaid { get; set; }
+    public decimal NetTaxPayable => SalesTaxCollected - PurchaseTaxPaid;
+}
