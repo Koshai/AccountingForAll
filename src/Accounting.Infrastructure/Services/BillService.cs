@@ -10,10 +10,12 @@ namespace Accounting.Infrastructure.Services;
 public class BillService : IBillService
 {
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
+    private readonly ITenantService _tenantService;
 
-    public BillService(IDbContextFactory<AppDbContext> dbFactory)
+    public BillService(IDbContextFactory<AppDbContext> dbFactory, ITenantService tenantService)
     {
         _dbFactory = dbFactory;
+        _tenantService = tenantService;
     }
 
     public async Task<List<BillDto>> GetAllBillsAsync(BillStatus? status = null, CancellationToken ct = default)
@@ -50,6 +52,7 @@ public class BillService : IBillService
 
     public async Task<BillDto> CreateBillAsync(CreateBillDto dto, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         var billDate = DateTimeUtcHelper.EnsureUtc(dto.BillDate);
         var dueDate = DateTimeUtcHelper.EnsureUtc(dto.DueDate);
 
@@ -68,6 +71,7 @@ public class BillService : IBillService
             throw new InvalidOperationException("Bill line unit price cannot be negative.");
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        await EnsurePeriodOpenAsync(db, billDate, ct);
         var vendor = await db.Vendors.FindAsync([dto.VendorId], ct)
             ?? throw new KeyNotFoundException($"Vendor with id {dto.VendorId} not found.");
 
@@ -133,6 +137,7 @@ public class BillService : IBillService
 
     public async Task<BillDto> ReceiveBillAsync(int id, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var bill = await db.Bills
             .Include(b => b.Vendor)
@@ -143,6 +148,7 @@ public class BillService : IBillService
 
         if (bill.Status != BillStatus.Draft)
             throw new InvalidOperationException($"Only Draft bills can be marked as received. Current status: {bill.Status}.");
+        await EnsurePeriodOpenAsync(db, bill.BillDate, ct);
 
         bill.Status = BillStatus.Received;
         await db.SaveChangesAsync(ct);
@@ -150,11 +156,13 @@ public class BillService : IBillService
         return MapToDto(bill);
     }
 
-    public async Task RecordPaymentAsync(int billId, decimal amount, PaymentMethod method, DateTime paymentDate, CancellationToken ct = default)
+    public async Task RecordPaymentAsync(int billId, decimal amount, PaymentMethod method, DateTime paymentDate, int? depositAccountId = null, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         paymentDate = DateTimeUtcHelper.EnsureUtc(paymentDate);
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        await EnsurePeriodOpenAsync(db, DateTime.UtcNow, ct);
         var bill = await db.Bills
             .Include(b => b.JournalEntry)
             .FirstOrDefaultAsync(b => b.Id == billId, ct)
@@ -178,7 +186,8 @@ public class BillService : IBillService
             PaymentDate = paymentDate,
             Amount = amount,
             PaymentMethod = method,
-            BillId = billId
+            BillId = billId,
+            DepositAccountId = depositAccountId
         };
 
         db.Payments.Add(payment);
@@ -195,6 +204,7 @@ public class BillService : IBillService
 
     public async Task VoidBillAsync(int id, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var bill = await db.Bills
             .Include(b => b.JournalEntry)
@@ -263,6 +273,14 @@ public class BillService : IBillService
         if (!entryLines.Any())
             return;
 
+        if (bill.TaxAmount > 0)
+        {
+            var firstExpenseLine = entryLines.FirstOrDefault();
+            if (firstExpenseLine is null)
+                throw new InvalidOperationException("Cannot post bill tax because no expense account lines were generated.");
+            firstExpenseLine.DebitAmount += bill.TaxAmount;
+        }
+
         entryLines.Add(new JournalEntryLine
         {
             AccountId = apAccount.Id,
@@ -289,7 +307,17 @@ public class BillService : IBillService
 
     private async Task CreatePaymentJournalEntryAsync(AppDbContext db, Bill bill, Payment payment, CancellationToken ct)
     {
-        var cashAccount = await db.Accounts
+        Account? cashAccount = null;
+        if (payment.DepositAccountId.HasValue)
+        {
+            cashAccount = await db.Accounts
+                .FirstOrDefaultAsync(a => a.Id == payment.DepositAccountId.Value && a.AccountType == AccountType.Asset, ct);
+
+            if (cashAccount is null)
+                throw new InvalidOperationException("Selected payment account is invalid or unavailable.");
+        }
+
+        cashAccount ??= await db.Accounts
             .FirstOrDefaultAsync(a => a.IsSystemAccount && a.AccountType == AccountType.Asset
                 && a.Name.Contains("Cash"), ct)
             ?? throw new InvalidOperationException(
@@ -404,4 +432,12 @@ public class BillService : IBillService
             AccountName = l.Account?.Name
         }).ToList()
     };
+
+    private static async Task EnsurePeriodOpenAsync(AppDbContext db, DateTime date, CancellationToken ct)
+    {
+        var inClosedPeriod = await db.FiscalPeriods
+            .AnyAsync(p => p.IsClosed && p.StartDate <= date && p.EndDate >= date, ct);
+        if (inClosedPeriod)
+            throw new InvalidOperationException("This date falls in a closed fiscal period. Ask an owner/admin to reopen it or use an open period date.");
+    }
 }

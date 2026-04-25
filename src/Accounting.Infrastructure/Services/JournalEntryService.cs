@@ -10,10 +10,12 @@ namespace Accounting.Infrastructure.Services;
 public class JournalEntryService : IJournalEntryService
 {
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
+    private readonly ITenantService _tenantService;
 
-    public JournalEntryService(IDbContextFactory<AppDbContext> dbFactory)
+    public JournalEntryService(IDbContextFactory<AppDbContext> dbFactory, ITenantService tenantService)
     {
         _dbFactory = dbFactory;
+        _tenantService = tenantService;
     }
 
     public async Task<List<JournalEntryDto>> GetAllEntriesAsync(DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
@@ -54,6 +56,7 @@ public class JournalEntryService : IJournalEntryService
 
     public async Task<JournalEntryDto> CreateEntryAsync(CreateJournalEntryDto dto, string createdBy, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         if (dto.Lines is null || dto.Lines.Count < 2)
             throw new InvalidOperationException("A journal entry must have at least two lines.");
 
@@ -78,6 +81,7 @@ public class JournalEntryService : IJournalEntryService
         var entryNumber = await GetNextEntryNumberAsync(ct);
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        await EnsurePeriodOpenAsync(db, entryDate, ct);
         var lineAccountIds = lines.Select(l => l.AccountId).Distinct().ToList();
         var existingAccountIds = await db.Accounts
             .Where(a => lineAccountIds.Contains(a.Id))
@@ -112,6 +116,7 @@ public class JournalEntryService : IJournalEntryService
 
     public async Task<JournalEntryDto> PostEntryAsync(int id, string postedBy, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var entry = await db.JournalEntries
             .Include(j => j.Lines)
@@ -121,6 +126,7 @@ public class JournalEntryService : IJournalEntryService
 
         if (entry.Status != TransactionStatus.Draft)
             throw new InvalidOperationException($"Only Draft entries can be posted. Current status: {entry.Status}.");
+        await EnsurePeriodOpenAsync(db, entry.EntryDate, ct);
 
         entry.Status = TransactionStatus.Posted;
         entry.PostedBy = postedBy;
@@ -132,12 +138,14 @@ public class JournalEntryService : IJournalEntryService
 
     public async Task VoidEntryAsync(int id, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var entry = await db.JournalEntries.FindAsync([id], ct)
             ?? throw new KeyNotFoundException($"Journal entry with id {id} not found.");
 
         if (entry.Status == TransactionStatus.Voided)
             throw new InvalidOperationException("Entry is already voided.");
+        await EnsurePeriodOpenAsync(db, DateTime.UtcNow, ct);
 
         entry.Status = TransactionStatus.Voided;
         await db.SaveChangesAsync(ct);
@@ -185,4 +193,12 @@ public class JournalEntryService : IJournalEntryService
             Memo = l.Memo
         }).ToList()
     };
+
+    private static async Task EnsurePeriodOpenAsync(AppDbContext db, DateTime date, CancellationToken ct)
+    {
+        var inClosedPeriod = await db.FiscalPeriods
+            .AnyAsync(p => p.IsClosed && p.StartDate <= date && p.EndDate >= date, ct);
+        if (inClosedPeriod)
+            throw new InvalidOperationException("This date falls in a closed fiscal period. Ask an owner/admin to reopen it or use an open period date.");
+    }
 }

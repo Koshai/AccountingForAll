@@ -10,10 +10,12 @@ namespace Accounting.Infrastructure.Services;
 public class ChartOfAccountsService : IChartOfAccountsService
 {
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
+    private readonly ITenantService _tenantService;
 
-    public ChartOfAccountsService(IDbContextFactory<AppDbContext> dbFactory)
+    public ChartOfAccountsService(IDbContextFactory<AppDbContext> dbFactory, ITenantService tenantService)
     {
         _dbFactory = dbFactory;
+        _tenantService = tenantService;
     }
 
     public async Task<List<AccountDto>> GetAllAccountsAsync(CancellationToken ct = default)
@@ -58,6 +60,7 @@ public class ChartOfAccountsService : IChartOfAccountsService
 
     public async Task<AccountDto> CreateAccountAsync(CreateAccountDto dto, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var exists = await db.Accounts.AnyAsync(a => a.AccountNumber == dto.AccountNumber, ct);
         if (exists)
@@ -94,6 +97,7 @@ public class ChartOfAccountsService : IChartOfAccountsService
 
     public async Task<AccountDto> UpdateAccountAsync(UpdateAccountDto dto, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var account = await db.Accounts
             .Include(a => a.ParentAccount)
@@ -116,6 +120,7 @@ public class ChartOfAccountsService : IChartOfAccountsService
 
     public async Task ToggleAccountActiveAsync(int id, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var account = await db.Accounts.FindAsync([id], ct)
             ?? throw new KeyNotFoundException($"Account with id {id} not found.");

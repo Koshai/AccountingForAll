@@ -157,6 +157,15 @@ else
                                       Lines="2"
                                       Disabled="@IsViewMode" />
                     </MudItem>
+                    @if (!IsViewMode)
+                    {
+                        <MudItem xs="12">
+                            <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Text">
+                                <strong>Behind the scenes:</strong> When you save an invoice, LedgerLite debits Accounts Receivable,
+                                credits your revenue accounts by line item, and records tax separately in Sales Tax Payable.
+                            </MudAlert>
+                        </MudItem>
+                    }
                 </MudGrid>
             </MudPaper>
 
@@ -855,7 +864,8 @@ else
                     _invoice.Id,
                     payment.Amount,
                     payment.Method,
-                    payment.PaymentDate);
+                    payment.PaymentDate,
+                    payment.DepositAccountId);
 
                 Snackbar.Add($"Payment of {payment.Amount.ToString("C")} recorded.", Severity.Success);
                 _invoice = await InvoiceService.GetInvoiceByIdAsync(_invoice.Id);

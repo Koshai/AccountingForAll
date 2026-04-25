@@ -1,5 +1,8 @@
 @using Accounting.Domain.Enums
+@using Accounting.Application.Interfaces
+@using Accounting.Application.DTOs
 @inject ISnackbar Snackbar
+@inject IChartOfAccountsService AccountService
 
 <MudDialog Class="ll-bento-card">
     <TitleContent>
@@ -37,6 +40,20 @@
                 <MudSelectItem T="PaymentMethod" Value="PaymentMethod.Other">Other</MudSelectItem>
             </MudSelect>
 
+            <MudSelect T="int?"
+                       @bind-Value="_depositAccountId"
+                       Label="Payment Account"
+                       Variant="Variant.Outlined"
+                       HelperText="Optional. Select which bank/cash account pays this bill.">
+                <MudSelectItem T="int?" Value="null">Use default cash account</MudSelectItem>
+                @foreach (var account in _assetAccounts)
+                {
+                    <MudSelectItem T="int?" Value="@((int?)account.Id)">
+                        @($"{account.AccountNumber} - {account.Name}")
+                    </MudSelectItem>
+                }
+            </MudSelect>
+
             <MudDatePicker @bind-Date="_paymentDate"
                            Label="Payment Date"
                            DateFormat="MM/dd/yyyy"
@@ -72,6 +89,8 @@
     private DateTime? _paymentDate = DateTime.Today;
     private string? _reference;
     private bool _amountTouched;
+    private int? _depositAccountId;
+    private List<AccountDto> _assetAccounts = [];
 
     private bool IsAmountValid => _amount > 0 && _amount <= MaxAmount;
     private string AmountErrorText => _amount <= 0
@@ -82,6 +101,14 @@
     protected override void OnParametersSet()
     {
         _amount = MaxAmount;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _assetAccounts = (await AccountService.GetAllAccountsAsync())
+            .Where(a => a.IsActive && a.AccountType == Accounting.Domain.Enums.AccountType.Asset)
+            .OrderBy(a => a.AccountNumber)
+            .ToList();
     }
 
     private void Submit()
@@ -98,7 +125,8 @@
             Amount = _amount,
             Method = _method,
             PaymentDate = _paymentDate!.Value,
-            Reference = _reference
+            Reference = _reference,
+            DepositAccountId = _depositAccountId
         };
 
         MudDialog.Close(DialogResult.Ok(result));
@@ -112,5 +140,6 @@
         public PaymentMethod Method { get; set; }
         public DateTime PaymentDate { get; set; }
         public string? Reference { get; set; }
+        public int? DepositAccountId { get; set; }
     }
 }

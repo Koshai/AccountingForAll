@@ -317,6 +317,50 @@ public class ReportService : IReportService
         };
     }
 
+    public async Task<TrialBalanceDto> GetTrialBalanceAsync(DateTime asOfDate, bool includeSampleData = false, CancellationToken ct = default)
+    {
+        asOfDate = DateTimeUtcHelper.EnsureUtc(asOfDate);
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var accounts = await db.Accounts.OrderBy(a => a.AccountNumber).ToListAsync(ct);
+        var accountIds = accounts.Select(a => a.Id).ToList();
+        var totals = await db.JournalEntryLines
+            .Where(l => accountIds.Contains(l.AccountId)
+                && l.JournalEntry.Status == TransactionStatus.Posted
+                && l.JournalEntry.EntryDate <= asOfDate
+                && (includeSampleData || !l.JournalEntry.EntryNumber.StartsWith(SampleEntryPrefix)))
+            .GroupBy(l => l.AccountId)
+            .Select(g => new { AccountId = g.Key, Debits = g.Sum(x => x.DebitAmount), Credits = g.Sum(x => x.CreditAmount) })
+            .ToListAsync(ct);
+
+        var map = totals.ToDictionary(x => x.AccountId, x => (x.Debits, x.Credits));
+        var lines = new List<TrialBalanceLineDto>();
+        foreach (var account in accounts)
+        {
+            var (debits, credits) = map.GetValueOrDefault(account.Id, (0m, 0m));
+            var balance = account.IncreasedByDebit
+                ? account.OpeningBalance + debits - credits
+                : account.OpeningBalance + credits - debits;
+            if (balance >= 0)
+                lines.Add(new TrialBalanceLineDto { AccountNumber = account.AccountNumber, AccountName = account.Name, Debit = balance, Credit = 0m });
+            else
+                lines.Add(new TrialBalanceLineDto { AccountNumber = account.AccountNumber, AccountName = account.Name, Debit = 0m, Credit = Math.Abs(balance) });
+        }
+
+        return new TrialBalanceDto
+        {
+            AsOfDate = asOfDate,
+            Lines = lines,
+            TotalDebits = lines.Sum(l => l.Debit),
+            TotalCredits = lines.Sum(l => l.Credit)
+        };
+    }
+
+    public Task<AgingReportDto> GetAccountsReceivableAgingAsync(DateTime asOfDate, bool includeSampleData = false, CancellationToken ct = default) =>
+        BuildAgingReportAsync(asOfDate, true, includeSampleData, ct);
+
+    public Task<AgingReportDto> GetAccountsPayableAgingAsync(DateTime asOfDate, bool includeSampleData = false, CancellationToken ct = default) =>
+        BuildAgingReportAsync(asOfDate, false, includeSampleData, ct);
+
     public async Task<DashboardDto> GetDashboardAsync(bool includeSampleData = false, CancellationToken ct = default)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
@@ -550,5 +594,49 @@ public class ReportService : IReportService
         }
 
         return result;
+    }
+
+    private async Task<AgingReportDto> BuildAgingReportAsync(DateTime asOfDate, bool receivable, bool includeSampleData, CancellationToken ct)
+    {
+        asOfDate = DateTimeUtcHelper.EnsureUtc(asOfDate);
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+
+        var lines = receivable
+            ? await db.Invoices
+                .Where(i => i.Status != InvoiceStatus.Paid && i.Status != InvoiceStatus.Voided && i.IssueDate <= asOfDate)
+                .Where(i => includeSampleData || !(i.Notes ?? string.Empty).Contains(SampleMarker))
+                .Select(i => new { Name = i.Customer != null ? i.Customer.Name : "Unknown Customer", DueDate = i.DueDate, Balance = i.TotalAmount - i.AmountPaid })
+                .ToListAsync(ct)
+            : await db.Bills
+                .Where(b => b.Status != BillStatus.Paid && b.Status != BillStatus.Voided && b.BillDate <= asOfDate)
+                .Where(b => includeSampleData || !(b.Notes ?? string.Empty).Contains(SampleMarker))
+                .Select(b => new { Name = b.Vendor != null ? b.Vendor.Name : "Unknown Vendor", DueDate = b.DueDate, Balance = b.TotalAmount - b.AmountPaid })
+                .ToListAsync(ct);
+
+        var grouped = lines.GroupBy(x => x.Name).Select(g =>
+        {
+            var row = new AgingLineDto { Name = g.Key };
+            foreach (var item in g)
+            {
+                var age = (asOfDate.Date - item.DueDate.Date).Days;
+                if (age <= 0) row.Current += item.Balance;
+                else if (age <= 30) row.Days1To30 += item.Balance;
+                else if (age <= 60) row.Days31To60 += item.Balance;
+                else if (age <= 90) row.Days61To90 += item.Balance;
+                else row.DaysOver90 += item.Balance;
+            }
+            return row;
+        }).OrderBy(x => x.Name).ToList();
+
+        return new AgingReportDto
+        {
+            AsOfDate = asOfDate,
+            Lines = grouped,
+            Current = grouped.Sum(x => x.Current),
+            Days1To30 = grouped.Sum(x => x.Days1To30),
+            Days31To60 = grouped.Sum(x => x.Days31To60),
+            Days61To90 = grouped.Sum(x => x.Days61To90),
+            DaysOver90 = grouped.Sum(x => x.DaysOver90)
+        };
     }
 }

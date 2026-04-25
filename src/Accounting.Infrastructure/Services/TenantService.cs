@@ -9,6 +9,9 @@ public interface ITenantService
 {
     Guid GetCurrentTenantId();
     void SetCurrentTenantId(Guid tenantId);
+    TenantRole GetCurrentTenantRole();
+    void SetCurrentTenantRole(TenantRole role);
+    void EnsureCanMutate();
     Task<Tenant> CreateTenantAsync(string companyName, TenantType tenantType = TenantType.Company, string currency = "USD");
 }
 
@@ -16,6 +19,7 @@ public class TenantService : ITenantService
 {
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
     private Guid _currentTenantId;
+    private TenantRole _currentTenantRole = TenantRole.Member;
 
     public TenantService(IDbContextFactory<AppDbContext> dbFactory)
     {
@@ -27,6 +31,19 @@ public class TenantService : ITenantService
     public void SetCurrentTenantId(Guid tenantId)
     {
         _currentTenantId = tenantId;
+    }
+
+    public TenantRole GetCurrentTenantRole() => _currentTenantRole;
+
+    public void SetCurrentTenantRole(TenantRole role)
+    {
+        _currentTenantRole = role;
+    }
+
+    public void EnsureCanMutate()
+    {
+        if (_currentTenantRole == TenantRole.Viewer)
+            throw new InvalidOperationException("Your role is Viewer. Ask an admin or owner to grant edit access.");
     }
 
     public async Task<Tenant> CreateTenantAsync(string companyName, TenantType tenantType = TenantType.Company, string currency = "USD")

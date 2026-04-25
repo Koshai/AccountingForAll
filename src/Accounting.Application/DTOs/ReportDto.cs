@@ -66,3 +66,43 @@ public class TaxReportMonthDto
     public decimal PurchaseTaxPaid { get; set; }
     public decimal NetTaxPayable => SalesTaxCollected - PurchaseTaxPaid;
 }
+
+public class TrialBalanceDto
+{
+    public DateTime AsOfDate { get; set; }
+    public List<TrialBalanceLineDto> Lines { get; set; } = [];
+    public decimal TotalDebits { get; set; }
+    public decimal TotalCredits { get; set; }
+    public bool IsBalanced => TotalDebits == TotalCredits;
+}
+
+public class TrialBalanceLineDto
+{
+    public string AccountNumber { get; set; } = string.Empty;
+    public string AccountName { get; set; } = string.Empty;
+    public decimal Debit { get; set; }
+    public decimal Credit { get; set; }
+}
+
+public class AgingReportDto
+{
+    public DateTime AsOfDate { get; set; }
+    public List<AgingLineDto> Lines { get; set; } = [];
+    public decimal Current { get; set; }
+    public decimal Days1To30 { get; set; }
+    public decimal Days31To60 { get; set; }
+    public decimal Days61To90 { get; set; }
+    public decimal DaysOver90 { get; set; }
+    public decimal Total => Current + Days1To30 + Days31To60 + Days61To90 + DaysOver90;
+}
+
+public class AgingLineDto
+{
+    public string Name { get; set; } = string.Empty;
+    public decimal Current { get; set; }
+    public decimal Days1To30 { get; set; }
+    public decimal Days31To60 { get; set; }
+    public decimal Days61To90 { get; set; }
+    public decimal DaysOver90 { get; set; }
+    public decimal Total => Current + Days1To30 + Days31To60 + Days61To90 + DaysOver90;
+}

@@ -15,7 +15,7 @@ public class RecurringTransactionServiceTests
         var (factory, tenantService, tenantId) = CreateFactory(nameof(CreateJournalTemplateAsync_WhenAccountMissing_Throws));
         await SeedTenantAsync(factory, tenantId);
 
-        var journalService = new JournalEntryService(factory);
+        var journalService = new JournalEntryService(factory, tenantService);
         var sut = new RecurringTransactionService(factory, journalService, tenantService, NullLogger<RecurringTransactionService>.Instance);
 
         var dto = new CreateRecurringTemplateDto

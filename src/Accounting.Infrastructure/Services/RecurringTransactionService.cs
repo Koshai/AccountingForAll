@@ -49,6 +49,7 @@ public class RecurringTransactionService : IRecurringTransactionService
 
     public async Task<RecurringTemplateDto> CreateJournalTemplateAsync(CreateRecurringTemplateDto dto, string createdBy, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         if (string.IsNullOrWhiteSpace(dto.Name))
             throw new InvalidOperationException("Template name is required.");
         if (dto.JournalTemplate.Lines.Count < 2)
@@ -104,6 +105,7 @@ public class RecurringTransactionService : IRecurringTransactionService
 
     public async Task PauseAsync(int templateId, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var template = await db.RecurringTemplates.FirstOrDefaultAsync(t => t.Id == templateId, ct)
             ?? throw new KeyNotFoundException($"Recurring template with id {templateId} not found.");
@@ -117,6 +119,7 @@ public class RecurringTransactionService : IRecurringTransactionService
 
     public async Task ResumeAsync(int templateId, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var template = await db.RecurringTemplates.FirstOrDefaultAsync(t => t.Id == templateId, ct)
             ?? throw new KeyNotFoundException($"Recurring template with id {templateId} not found.");
@@ -132,6 +135,7 @@ public class RecurringTransactionService : IRecurringTransactionService
 
     public async Task DeleteAsync(int templateId, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var template = await db.RecurringTemplates.FirstOrDefaultAsync(t => t.Id == templateId, ct)
             ?? throw new KeyNotFoundException($"Recurring template with id {templateId} not found.");
@@ -142,6 +146,7 @@ public class RecurringTransactionService : IRecurringTransactionService
 
     public async Task RunNowAsync(int templateId, string executedBy, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await ExecuteAsync(templateId, executedBy, forceRun: true, ct);
     }
 

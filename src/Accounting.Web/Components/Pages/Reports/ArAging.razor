@@ -1,0 +1,36 @@
+@page "/reports/ar-aging"
+@using Accounting.Application.DTOs
+@using Accounting.Application.Interfaces
+@using Accounting.Web.Components.Shared
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+@inject IReportService ReportService
+
+<PageTitle>A/R Aging</PageTitle>
+<MudStack Spacing="2">
+    <MudText Typo="Typo.h4">A/R Aging</MudText>
+    <LearnPanel Title="How to read A/R Aging" StartExpanded="true">
+        <MudText Typo="Typo.body2">
+            A/R Aging groups unpaid customer invoices by age bucket (Current, 1-30, 31-60, 61-90, and over 90 days).
+            Larger amounts in older buckets mean collections need attention.
+        </MudText>
+        <MudText Typo="Typo.body2" Class="mt-2">
+            What to do next: contact customers in the oldest buckets first and confirm payment dates for recent balances.
+        </MudText>
+    </LearnPanel>
+    <MudDatePicker Label="As Of" @bind-Date="_asOf" />
+    <MudButton OnClick="LoadAsync" Variant="Variant.Filled" Color="Color.Primary">Generate</MudButton>
+    @if (_report is not null)
+    {
+        <MudTable Items="_report.Lines" Dense="true">
+            <HeaderContent><MudTh>Customer</MudTh><MudTh>Current</MudTh><MudTh>1-30</MudTh><MudTh>31-60</MudTh><MudTh>61-90</MudTh><MudTh>>90</MudTh></HeaderContent>
+            <RowTemplate><MudTd>@context.Name</MudTd><MudTd>@context.Current.ToString("C")</MudTd><MudTd>@context.Days1To30.ToString("C")</MudTd><MudTd>@context.Days31To60.ToString("C")</MudTd><MudTd>@context.Days61To90.ToString("C")</MudTd><MudTd>@context.DaysOver90.ToString("C")</MudTd></RowTemplate>
+        </MudTable>
+    }
+</MudStack>
+
+@code {
+    private DateTime? _asOf = DateTime.Today;
+    private AgingReportDto? _report;
+    private async Task LoadAsync() => _report = await ReportService.GetAccountsReceivableAgingAsync(_asOf ?? DateTime.Today);
+}

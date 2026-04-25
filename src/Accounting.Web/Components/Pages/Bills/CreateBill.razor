@@ -145,6 +145,15 @@ else
                                       Lines="2"
                                       Disabled="@IsViewMode" />
                     </MudItem>
+                    @if (!IsViewMode)
+                    {
+                        <MudItem xs="12">
+                            <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Text">
+                                <strong>Behind the scenes:</strong> Saving a bill debits expense accounts (including tax impact)
+                                and credits Accounts Payable so your liability stays accurate.
+                            </MudAlert>
+                        </MudItem>
+                    }
                 </MudGrid>
             </MudPaper>
 
@@ -733,7 +742,8 @@ else
                     _bill.Id,
                     payment.Amount,
                     payment.Method,
-                    payment.PaymentDate);
+                    payment.PaymentDate,
+                    payment.DepositAccountId);
 
                 Snackbar.Add($"Payment of {payment.Amount.ToString("C")} recorded.", Severity.Success);
                 _bill = await BillService.GetBillByIdAsync(_bill.Id);

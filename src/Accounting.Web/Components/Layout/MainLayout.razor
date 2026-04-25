@@ -65,7 +65,10 @@
         {
             var appUser = await UserManager.FindByNameAsync(principal.Identity.Name!);
             if (appUser is not null)
+            {
                 TenantService.SetCurrentTenantId(appUser.TenantId);
+                TenantService.SetCurrentTenantRole(appUser.Role);
+            }
         }
 
         await TriggerRecurringRunAsync();

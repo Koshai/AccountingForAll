@@ -11,10 +11,12 @@ public class CustomerService : ICustomerService
 {
     private const string SampleMarker = "[SampleData:SweetCrumbs]";
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
+    private readonly ITenantService _tenantService;
 
-    public CustomerService(IDbContextFactory<AppDbContext> dbFactory)
+    public CustomerService(IDbContextFactory<AppDbContext> dbFactory, ITenantService tenantService)
     {
         _dbFactory = dbFactory;
+        _tenantService = tenantService;
     }
 
     public async Task<List<CustomerDto>> GetAllCustomersAsync(CancellationToken ct = default)
@@ -50,6 +52,7 @@ public class CustomerService : ICustomerService
 
     public async Task<CustomerDto> CreateCustomerAsync(CreateCustomerDto dto, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var customer = new Customer
         {
@@ -73,6 +76,7 @@ public class CustomerService : ICustomerService
 
     public async Task<CustomerDto> UpdateCustomerAsync(int id, CreateCustomerDto dto, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var customer = await db.Customers.FindAsync([id], ct)
             ?? throw new KeyNotFoundException($"Customer with id {id} not found.");
@@ -98,6 +102,7 @@ public class CustomerService : ICustomerService
 
     public async Task ToggleCustomerActiveAsync(int id, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var customer = await db.Customers.FindAsync([id], ct)
             ?? throw new KeyNotFoundException($"Customer with id {id} not found.");

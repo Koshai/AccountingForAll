@@ -76,12 +76,23 @@ internal static class TestDb
     public sealed class TestTenantService : ITenantService
     {
         private Guid _currentTenantId;
+        private TenantRole _currentTenantRole = TenantRole.Owner;
 
         public TestTenantService(Guid tenantId) => _currentTenantId = tenantId;
 
         public Guid GetCurrentTenantId() => _currentTenantId;
 
         public void SetCurrentTenantId(Guid tenantId) => _currentTenantId = tenantId;
+
+        public TenantRole GetCurrentTenantRole() => _currentTenantRole;
+
+        public void SetCurrentTenantRole(TenantRole role) => _currentTenantRole = role;
+
+        public void EnsureCanMutate()
+        {
+            if (_currentTenantRole == TenantRole.Viewer)
+                throw new InvalidOperationException("Viewer role cannot mutate data.");
+        }
 
         public Task<Tenant> CreateTenantAsync(string companyName, TenantType tenantType = TenantType.Company, string currency = "USD")
         {

@@ -11,10 +11,12 @@ public class VendorService : IVendorService
 {
     private const string SampleMarker = "[SampleData:SweetCrumbs]";
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
+    private readonly ITenantService _tenantService;
 
-    public VendorService(IDbContextFactory<AppDbContext> dbFactory)
+    public VendorService(IDbContextFactory<AppDbContext> dbFactory, ITenantService tenantService)
     {
         _dbFactory = dbFactory;
+        _tenantService = tenantService;
     }
 
     public async Task<List<VendorDto>> GetAllVendorsAsync(CancellationToken ct = default)
@@ -50,6 +52,7 @@ public class VendorService : IVendorService
 
     public async Task<VendorDto> CreateVendorAsync(CreateVendorDto dto, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var vendor = new Vendor
         {
@@ -73,6 +76,7 @@ public class VendorService : IVendorService
 
     public async Task<VendorDto> UpdateVendorAsync(int id, CreateVendorDto dto, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var vendor = await db.Vendors.FindAsync([id], ct)
             ?? throw new KeyNotFoundException($"Vendor with id {id} not found.");
@@ -98,6 +102,7 @@ public class VendorService : IVendorService
 
     public async Task ToggleVendorActiveAsync(int id, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var vendor = await db.Vendors.FindAsync([id], ct)
             ?? throw new KeyNotFoundException($"Vendor with id {id} not found.");

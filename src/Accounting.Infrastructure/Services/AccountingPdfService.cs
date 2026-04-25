@@ -108,6 +108,46 @@ public class AccountingPdfService : IAccountingPdfService
         return CreateResult($"general-ledger-{ledger.AccountNumber}-{from:yyyyMMdd}-{to:yyyyMMdd}.pdf", bytes);
     }
 
+    public async Task<InvoicePdfResultDto> GenerateTrialBalancePdfAsync(DateTime asOfDate, bool includeSampleData = false, CancellationToken ct = default)
+    {
+        var report = await _reportService.GetTrialBalanceAsync(asOfDate, includeSampleData, ct);
+        var bytes = BuildDocument("Trial Balance", c =>
+        {
+            c.Item().Text($"As of: {asOfDate:MMM d, yyyy}");
+            c.Item().PaddingTop(6).Text("How to read this report: if total debits equal total credits, your books are mathematically balanced.").Italic().FontColor(Colors.Grey.Darken1);
+            c.Item().PaddingTop(10).Table(table =>
+            {
+                table.ColumnsDefinition(columns => { columns.RelativeColumn(2); columns.RelativeColumn(4); columns.RelativeColumn(2); columns.RelativeColumn(2); });
+                table.Header(h =>
+                {
+                    h.Cell().Element(CellHeader).Text("Account #");
+                    h.Cell().Element(CellHeader).Text("Account");
+                    h.Cell().Element(CellHeader).AlignRight().Text("Debit");
+                    h.Cell().Element(CellHeader).AlignRight().Text("Credit");
+                });
+                foreach (var line in report.Lines)
+                {
+                    table.Cell().Element(CellBody).Text(line.AccountNumber);
+                    table.Cell().Element(CellBody).Text(line.AccountName);
+                    table.Cell().Element(CellBody).AlignRight().Text(line.Debit > 0 ? FormatMoney(line.Debit, "USD") : "-");
+                    table.Cell().Element(CellBody).AlignRight().Text(line.Credit > 0 ? FormatMoney(line.Credit, "USD") : "-");
+                }
+                table.Cell().ColumnSpan(2).Element(CellBody).AlignRight().Text("Totals").Bold();
+                table.Cell().Element(CellBody).AlignRight().Text(FormatMoney(report.TotalDebits, "USD")).Bold();
+                table.Cell().Element(CellBody).AlignRight().Text(FormatMoney(report.TotalCredits, "USD")).Bold();
+            });
+            c.Item().PaddingTop(6).Text("What to do next: if totals do not match, review recent journal entries for swapped debit/credit amounts or incorrect account selection.").FontSize(9).FontColor(Colors.Grey.Darken1);
+        });
+
+        return CreateResult($"trial-balance-{asOfDate:yyyyMMdd}.pdf", bytes);
+    }
+
+    public async Task<InvoicePdfResultDto> GenerateAccountsReceivableAgingPdfAsync(DateTime asOfDate, bool includeSampleData = false, CancellationToken ct = default) =>
+        await GenerateAgingPdfAsync("A/R Aging", await _reportService.GetAccountsReceivableAgingAsync(asOfDate, includeSampleData, ct), $"ar-aging-{asOfDate:yyyyMMdd}.pdf");
+
+    public async Task<InvoicePdfResultDto> GenerateAccountsPayableAgingPdfAsync(DateTime asOfDate, bool includeSampleData = false, CancellationToken ct = default) =>
+        await GenerateAgingPdfAsync("A/P Aging", await _reportService.GetAccountsPayableAgingAsync(asOfDate, includeSampleData, ct), $"ap-aging-{asOfDate:yyyyMMdd}.pdf");
+
     public async Task<InvoicePdfResultDto> GenerateBillPdfAsync(int billId, CancellationToken ct = default)
     {
         var bill = await _billService.GetBillByIdAsync(billId, ct)
@@ -375,5 +415,45 @@ public class AccountingPdfService : IAccountingPdfService
             .BorderColor(Colors.Grey.Lighten3)
             .PaddingVertical(6)
             .PaddingHorizontal(5);
+    }
+
+    private Task<InvoicePdfResultDto> GenerateAgingPdfAsync(string title, AgingReportDto report, string fileName)
+    {
+        var bytes = BuildDocument(title, c =>
+        {
+            c.Item().Text($"As of: {report.AsOfDate:MMM d, yyyy}");
+            c.Item().PaddingTop(6).Text("How to read this report: older buckets indicate balances that have been outstanding longer and may need priority follow-up.").Italic().FontColor(Colors.Grey.Darken1);
+            c.Item().PaddingTop(10).Table(table =>
+            {
+                table.ColumnsDefinition(columns => { columns.RelativeColumn(3); columns.RelativeColumn(1); columns.RelativeColumn(1); columns.RelativeColumn(1); columns.RelativeColumn(1); columns.RelativeColumn(1); });
+                table.Header(h =>
+                {
+                    h.Cell().Element(CellHeader).Text("Name");
+                    h.Cell().Element(CellHeader).AlignRight().Text("Current");
+                    h.Cell().Element(CellHeader).AlignRight().Text("1-30");
+                    h.Cell().Element(CellHeader).AlignRight().Text("31-60");
+                    h.Cell().Element(CellHeader).AlignRight().Text("61-90");
+                    h.Cell().Element(CellHeader).AlignRight().Text(">90");
+                });
+                foreach (var line in report.Lines)
+                {
+                    table.Cell().Element(CellBody).Text(line.Name);
+                    table.Cell().Element(CellBody).AlignRight().Text(FormatMoney(line.Current, "USD"));
+                    table.Cell().Element(CellBody).AlignRight().Text(FormatMoney(line.Days1To30, "USD"));
+                    table.Cell().Element(CellBody).AlignRight().Text(FormatMoney(line.Days31To60, "USD"));
+                    table.Cell().Element(CellBody).AlignRight().Text(FormatMoney(line.Days61To90, "USD"));
+                    table.Cell().Element(CellBody).AlignRight().Text(FormatMoney(line.DaysOver90, "USD"));
+                }
+                table.Cell().Element(CellBody).Text("Totals").Bold();
+                table.Cell().Element(CellBody).AlignRight().Text(FormatMoney(report.Current, "USD")).Bold();
+                table.Cell().Element(CellBody).AlignRight().Text(FormatMoney(report.Days1To30, "USD")).Bold();
+                table.Cell().Element(CellBody).AlignRight().Text(FormatMoney(report.Days31To60, "USD")).Bold();
+                table.Cell().Element(CellBody).AlignRight().Text(FormatMoney(report.Days61To90, "USD")).Bold();
+                table.Cell().Element(CellBody).AlignRight().Text(FormatMoney(report.DaysOver90, "USD")).Bold();
+            });
+            c.Item().PaddingTop(6).Text("What to do next: contact or pay oldest items first, then schedule current balances based on your normal collection/payment plan.").FontSize(9).FontColor(Colors.Grey.Darken1);
+        });
+
+        return Task.FromResult(CreateResult(fileName, bytes));
     }
 }

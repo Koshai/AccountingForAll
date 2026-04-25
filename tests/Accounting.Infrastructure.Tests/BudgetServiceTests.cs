@@ -10,11 +10,11 @@ public class BudgetServiceTests
     [Fact]
     public async Task UpsertBudgetAsync_WhenAmountNegative_Throws()
     {
-        var (factory, _, tenantId) = CreateFactory(nameof(UpsertBudgetAsync_WhenAmountNegative_Throws));
+        var (factory, tenantService, tenantId) = CreateFactory(nameof(UpsertBudgetAsync_WhenAmountNegative_Throws));
         await SeedTenantAsync(factory, tenantId);
         var expenseAccountId = await AddAccountAsync(factory, tenantId, "6000", "Rent Expense", Domain.Enums.AccountType.Expense);
 
-        var sut = new BudgetService(factory);
+        var sut = new BudgetService(factory, tenantService);
         var dto = new CreateBudgetDto
         {
             AccountId = expenseAccountId,

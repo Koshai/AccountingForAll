@@ -10,10 +10,12 @@ namespace Accounting.Infrastructure.Services;
 public class BudgetService : IBudgetService
 {
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
+    private readonly ITenantService _tenantService;
 
-    public BudgetService(IDbContextFactory<AppDbContext> dbFactory)
+    public BudgetService(IDbContextFactory<AppDbContext> dbFactory, ITenantService tenantService)
     {
         _dbFactory = dbFactory;
+        _tenantService = tenantService;
     }
 
     public async Task<List<BudgetDto>> GetBudgetsAsync(DateTime from, DateTime to, CancellationToken ct = default)
@@ -36,6 +38,7 @@ public class BudgetService : IBudgetService
 
     public async Task<BudgetDto> UpsertBudgetAsync(CreateBudgetDto dto, string createdBy, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         var periodStart = DateTimeUtcHelper.EnsureUtc(dto.PeriodStart);
         var periodEnd = DateTimeUtcHelper.EnsureUtc(dto.PeriodEnd);
 
@@ -83,6 +86,7 @@ public class BudgetService : IBudgetService
 
     public async Task DeleteBudgetAsync(int id, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var budget = await db.Budgets.FirstOrDefaultAsync(b => b.Id == id, ct)
             ?? throw new KeyNotFoundException("Budget not found.");

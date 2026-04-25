@@ -10,10 +10,12 @@ namespace Accounting.Infrastructure.Services;
 public class InvoiceService : IInvoiceService
 {
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
+    private readonly ITenantService _tenantService;
 
-    public InvoiceService(IDbContextFactory<AppDbContext> dbFactory)
+    public InvoiceService(IDbContextFactory<AppDbContext> dbFactory, ITenantService tenantService)
     {
         _dbFactory = dbFactory;
+        _tenantService = tenantService;
     }
 
     public async Task<List<InvoiceDto>> GetAllInvoicesAsync(InvoiceStatus? status = null, CancellationToken ct = default)
@@ -50,6 +52,7 @@ public class InvoiceService : IInvoiceService
 
     public async Task<InvoiceDto> CreateInvoiceAsync(CreateInvoiceDto dto, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         var issueDate = DateTimeUtcHelper.EnsureUtc(dto.IssueDate);
         var dueDate = DateTimeUtcHelper.EnsureUtc(dto.DueDate);
 
@@ -70,6 +73,7 @@ public class InvoiceService : IInvoiceService
             throw new InvalidOperationException("Invoice line unit price cannot be negative.");
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        await EnsurePeriodOpenAsync(db, issueDate, ct);
         var customer = await db.Customers.FindAsync([dto.CustomerId], ct)
             ?? throw new KeyNotFoundException($"Customer with id {dto.CustomerId} not found.");
 
@@ -138,6 +142,7 @@ public class InvoiceService : IInvoiceService
 
     public async Task<InvoiceDto> SendInvoiceAsync(int id, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var invoice = await db.Invoices
             .Include(i => i.Customer)
@@ -148,6 +153,7 @@ public class InvoiceService : IInvoiceService
 
         if (invoice.Status != InvoiceStatus.Draft)
             throw new InvalidOperationException($"Only Draft invoices can be sent. Current status: {invoice.Status}.");
+        await EnsurePeriodOpenAsync(db, invoice.IssueDate, ct);
 
         invoice.Status = InvoiceStatus.Sent;
         await db.SaveChangesAsync(ct);
@@ -155,11 +161,13 @@ public class InvoiceService : IInvoiceService
         return MapToDto(invoice);
     }
 
-    public async Task RecordPaymentAsync(int invoiceId, decimal amount, PaymentMethod method, DateTime paymentDate, CancellationToken ct = default)
+    public async Task RecordPaymentAsync(int invoiceId, decimal amount, PaymentMethod method, DateTime paymentDate, int? depositAccountId = null, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         paymentDate = DateTimeUtcHelper.EnsureUtc(paymentDate);
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        await EnsurePeriodOpenAsync(db, DateTime.UtcNow, ct);
         var invoice = await db.Invoices
             .Include(i => i.JournalEntry)
             .FirstOrDefaultAsync(i => i.Id == invoiceId, ct)
@@ -183,7 +191,8 @@ public class InvoiceService : IInvoiceService
             PaymentDate = paymentDate,
             Amount = amount,
             PaymentMethod = method,
-            InvoiceId = invoiceId
+            InvoiceId = invoiceId,
+            DepositAccountId = depositAccountId
         };
 
         db.Payments.Add(payment);
@@ -200,6 +209,7 @@ public class InvoiceService : IInvoiceService
 
     public async Task VoidInvoiceAsync(int id, CancellationToken ct = default)
     {
+        _tenantService.EnsureCanMutate();
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var invoice = await db.Invoices
             .Include(i => i.JournalEntry)
@@ -246,10 +256,20 @@ public class InvoiceService : IInvoiceService
             ?? throw new InvalidOperationException(
                 "Cannot create invoice journal entry: no 'Accounts Receivable' system account found. Go to Chart of Accounts and ensure the system account exists and is active.");
 
-        var revenueAccount = await db.Accounts
+        var defaultRevenueAccount = await db.Accounts
             .FirstOrDefaultAsync(a => a.IsSystemAccount && a.AccountType == AccountType.Revenue, ct)
             ?? throw new InvalidOperationException(
                 "Cannot create invoice journal entry: no Revenue system account found. Go to Chart of Accounts and ensure a system revenue account exists and is active.");
+
+        var salesTaxPayableAccount = invoice.TaxAmount > 0
+            ? await db.Accounts.FirstOrDefaultAsync(a => a.IsSystemAccount
+                && a.AccountType == AccountType.Liability
+                && a.Name.Contains("Sales Tax", StringComparison.OrdinalIgnoreCase), ct)
+            : null;
+
+        if (invoice.TaxAmount > 0 && salesTaxPayableAccount is null)
+            throw new InvalidOperationException(
+                "Cannot create invoice journal entry: no 'Sales Tax Payable' system account found. Go to Chart of Accounts and ensure the account exists and is active.");
 
         var lastJeNumber = await db.JournalEntries
             .Where(j => j.EntryNumber.StartsWith("JE-"))
@@ -258,6 +278,45 @@ public class InvoiceService : IInvoiceService
             .FirstOrDefaultAsync(ct);
         var entryNumber = lastJeNumber is null ? "JE-00001"
             : int.TryParse(lastJeNumber["JE-".Length..], out var n) ? $"JE-{(n + 1):D5}" : "JE-00001";
+
+        var revenueByAccount = invoice.Lines
+            .GroupBy(l => l.AccountId ?? defaultRevenueAccount.Id)
+            .Select(g => new { AccountId = g.Key, Amount = g.Sum(l => l.Amount) })
+            .Where(g => g.Amount > 0)
+            .ToList();
+
+        var creditLines = revenueByAccount
+            .Select(g => new JournalEntryLine
+            {
+                AccountId = g.AccountId,
+                DebitAmount = 0,
+                CreditAmount = g.Amount,
+                Memo = $"Revenue - {invoice.InvoiceNumber}"
+            })
+            .ToList();
+
+        if (invoice.TaxAmount > 0 && salesTaxPayableAccount is not null)
+        {
+            creditLines.Add(new JournalEntryLine
+            {
+                AccountId = salesTaxPayableAccount.Id,
+                DebitAmount = 0,
+                CreditAmount = invoice.TaxAmount,
+                Memo = $"Sales tax payable - {invoice.InvoiceNumber}"
+            });
+        }
+
+        if (invoice.DiscountAmount > 0)
+        {
+            var discountTarget = creditLines.FirstOrDefault(l => l.AccountId == defaultRevenueAccount.Id)
+                ?? creditLines.FirstOrDefault();
+            if (discountTarget is null)
+                throw new InvalidOperationException("Cannot apply invoice discount because no revenue account line was produced.");
+
+            discountTarget.CreditAmount -= invoice.DiscountAmount;
+            if (discountTarget.CreditAmount < 0)
+                throw new InvalidOperationException("Invoice discount exceeds available revenue credits.");
+        }
 
         var entry = new JournalEntry
         {
@@ -268,24 +327,19 @@ public class InvoiceService : IInvoiceService
             Status = TransactionStatus.Posted,
             PostedAt = DateTime.UtcNow,
             SourceInvoiceId = invoice.Id,
-            Lines =
-            [
-                new JournalEntryLine
+            Lines = new List<JournalEntryLine>
+            {
+                new()
                 {
                     AccountId = arAccount.Id,
                     DebitAmount = invoice.TotalAmount,
                     CreditAmount = 0,
                     Memo = $"AR - {invoice.InvoiceNumber}"
-                },
-                new JournalEntryLine
-                {
-                    AccountId = revenueAccount.Id,
-                    DebitAmount = 0,
-                    CreditAmount = invoice.TotalAmount,
-                    Memo = $"Sales Revenue - {invoice.InvoiceNumber}"
                 }
-            ]
+            }
         };
+
+        entry.Lines = entry.Lines.Concat(creditLines.Where(l => l.CreditAmount > 0)).ToList();
 
         db.JournalEntries.Add(entry);
         await db.SaveChangesAsync(ct);
@@ -293,7 +347,17 @@ public class InvoiceService : IInvoiceService
 
     private async Task CreatePaymentJournalEntryAsync(AppDbContext db, Invoice invoice, Payment payment, CancellationToken ct)
     {
-        var cashAccount = await db.Accounts
+        Account? cashAccount = null;
+        if (payment.DepositAccountId.HasValue)
+        {
+            cashAccount = await db.Accounts
+                .FirstOrDefaultAsync(a => a.Id == payment.DepositAccountId.Value && a.AccountType == AccountType.Asset, ct);
+
+            if (cashAccount is null)
+                throw new InvalidOperationException("Selected deposit account is invalid or unavailable.");
+        }
+
+        cashAccount ??= await db.Accounts
             .FirstOrDefaultAsync(a => a.IsSystemAccount && a.AccountType == AccountType.Asset
                 && a.Name.Contains("Cash"), ct)
             ?? throw new InvalidOperationException(
@@ -397,4 +461,12 @@ public class InvoiceService : IInvoiceService
             AccountName = l.Account?.Name
         }).ToList()
     };
+
+    private static async Task EnsurePeriodOpenAsync(AppDbContext db, DateTime date, CancellationToken ct)
+    {
+        var inClosedPeriod = await db.FiscalPeriods
+            .AnyAsync(p => p.IsClosed && p.StartDate <= date && p.EndDate >= date, ct);
+        if (inClosedPeriod)
+            throw new InvalidOperationException("This date falls in a closed fiscal period. Ask an owner/admin to reopen it or use an open period date.");
+    }
 }

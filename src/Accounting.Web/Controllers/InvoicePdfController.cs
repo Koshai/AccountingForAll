@@ -34,6 +34,7 @@ public class InvoicePdfController : ControllerBase
             return Unauthorized();
 
         _tenantService.SetCurrentTenantId(user.TenantId);
+        _tenantService.SetCurrentTenantRole(user.Role);
 
         try
         {

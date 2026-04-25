@@ -1,0 +1,39 @@
+@page "/reports/trial-balance"
+@using Accounting.Application.DTOs
+@using Accounting.Application.Interfaces
+@using Accounting.Web.Components.Shared
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+@inject IReportService ReportService
+
+<PageTitle>Trial Balance</PageTitle>
+<MudStack Spacing="2">
+    <MudText Typo="Typo.h4">Trial Balance</MudText>
+    <LearnPanel Title="How to read Trial Balance" StartExpanded="true">
+        <MudText Typo="Typo.body2">
+            Trial Balance lists every account and shows whether its ending balance is debit or credit.
+            If total debits equal total credits, your books are mathematically balanced.
+        </MudText>
+        <MudText Typo="Typo.body2" Class="mt-2">
+            What to do next: if totals are not equal, review recent journal entries for swapped debit/credit amounts or wrong accounts.
+        </MudText>
+    </LearnPanel>
+    <MudDatePicker Label="As Of" @bind-Date="_asOf" />
+    <MudButton OnClick="LoadAsync" Variant="Variant.Filled" Color="Color.Primary">Generate</MudButton>
+    @if (_report is not null)
+    {
+        <MudAlert Severity="@(_report.IsBalanced ? Severity.Success : Severity.Warning)">
+            Debits: @_report.TotalDebits.ToString("C") | Credits: @_report.TotalCredits.ToString("C")
+        </MudAlert>
+        <MudTable Items="_report.Lines" Dense="true">
+            <HeaderContent><MudTh>Account</MudTh><MudTh class="text-right">Debit</MudTh><MudTh class="text-right">Credit</MudTh></HeaderContent>
+            <RowTemplate><MudTd>@($"{context.AccountNumber} - {context.AccountName}")</MudTd><MudTd class="text-right">@context.Debit.ToString("C")</MudTd><MudTd class="text-right">@context.Credit.ToString("C")</MudTd></RowTemplate>
+        </MudTable>
+    }
+</MudStack>
+
+@code {
+    private DateTime? _asOf = DateTime.Today;
+    private TrialBalanceDto? _report;
+    private async Task LoadAsync() => _report = await ReportService.GetTrialBalanceAsync(_asOf ?? DateTime.Today);
+}

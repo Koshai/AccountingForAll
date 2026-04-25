@@ -11,11 +11,11 @@ public class ChartOfAccountsServiceTests
     [Fact]
     public async Task CreateAccountAsync_WhenAccountNumberDuplicate_Throws()
     {
-        var (factory, _, tenantId) = CreateFactory(nameof(CreateAccountAsync_WhenAccountNumberDuplicate_Throws));
+        var (factory, tenantService, tenantId) = CreateFactory(nameof(CreateAccountAsync_WhenAccountNumberDuplicate_Throws));
         await SeedTenantAsync(factory, tenantId);
         await AddAccountAsync(factory, tenantId, "1000", "Cash", AccountType.Asset);
 
-        var sut = new ChartOfAccountsService(factory);
+        var sut = new ChartOfAccountsService(factory, tenantService);
         var dto = new CreateAccountDto
         {
             AccountNumber = "1000",

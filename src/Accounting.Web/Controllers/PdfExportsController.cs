@@ -66,6 +66,33 @@ public class PdfExportsController : ControllerBase
         return await ExecuteAsync(() => _pdfService.GenerateGeneralLedgerPdfAsync(accountId, utcFrom, utcTo, includeSampleData, ct));
     }
 
+    [HttpGet("reports/trial-balance")]
+    public async Task<IActionResult> TrialBalance([FromQuery] DateTime asOf, [FromQuery] bool includeSampleData = false, CancellationToken ct = default)
+    {
+        if (!await SetTenantContextAsync())
+            return Unauthorized();
+
+        return await ExecuteAsync(() => _pdfService.GenerateTrialBalancePdfAsync(DateTimeUtcHelper.EnsureUtc(asOf), includeSampleData, ct));
+    }
+
+    [HttpGet("reports/ar-aging")]
+    public async Task<IActionResult> ArAging([FromQuery] DateTime asOf, [FromQuery] bool includeSampleData = false, CancellationToken ct = default)
+    {
+        if (!await SetTenantContextAsync())
+            return Unauthorized();
+
+        return await ExecuteAsync(() => _pdfService.GenerateAccountsReceivableAgingPdfAsync(DateTimeUtcHelper.EnsureUtc(asOf), includeSampleData, ct));
+    }
+
+    [HttpGet("reports/ap-aging")]
+    public async Task<IActionResult> ApAging([FromQuery] DateTime asOf, [FromQuery] bool includeSampleData = false, CancellationToken ct = default)
+    {
+        if (!await SetTenantContextAsync())
+            return Unauthorized();
+
+        return await ExecuteAsync(() => _pdfService.GenerateAccountsPayableAgingPdfAsync(DateTimeUtcHelper.EnsureUtc(asOf), includeSampleData, ct));
+    }
+
     [HttpGet("bills/{id:int}")]
     public async Task<IActionResult> Bill(int id, CancellationToken ct)
     {
@@ -104,6 +131,7 @@ public class PdfExportsController : ControllerBase
             return false;
 
         _tenantService.SetCurrentTenantId(user.TenantId);
+        _tenantService.SetCurrentTenantRole(user.Role);
         return true;
     }
 
