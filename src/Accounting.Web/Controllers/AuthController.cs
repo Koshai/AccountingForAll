@@ -54,14 +54,16 @@ public class AuthController : Controller
         [FromForm] string email,
         [FromForm] string password,
         [FromForm] string companyName,
-        [FromForm] string tenantType)
+        [FromForm] string tenantType,
+        [FromForm] string businessType)
     {
         var existingUser = await _userManager.FindByEmailAsync(email);
         if (existingUser is not null)
             return Redirect("/register?error=An+account+with+this+email+already+exists");
 
         var parsedType = Enum.TryParse<TenantType>(tenantType, out var tt) ? tt : TenantType.Company;
-        var tenant = await _tenantService.CreateTenantAsync(companyName, parsedType);
+        var parsedBusinessType = Enum.TryParse<BusinessType>(businessType, out var bt) ? bt : BusinessType.General;
+        var tenant = await _tenantService.CreateTenantAsync(companyName, parsedType, "USD", parsedBusinessType);
 
         var user = new ApplicationUser
         {
@@ -133,6 +135,7 @@ public class AuthController : Controller
         [FromForm] string email,
         [FromForm] string companyName,
         [FromForm] string tenantType,
+        [FromForm] string businessType,
         [FromForm] string provider,
         [FromForm] string providerKey)
     {
@@ -144,7 +147,8 @@ public class AuthController : Controller
             return Redirect("/complete-registration?error=An+account+with+this+email+already+exists");
 
         var parsedType = Enum.TryParse<TenantType>(tenantType, out var tt) ? tt : TenantType.Company;
-        var tenant = await _tenantService.CreateTenantAsync(companyName, parsedType);
+        var parsedBusinessType = Enum.TryParse<BusinessType>(businessType, out var bt) ? bt : BusinessType.General;
+        var tenant = await _tenantService.CreateTenantAsync(companyName, parsedType, "USD", parsedBusinessType);
 
         var user = new ApplicationUser
         {

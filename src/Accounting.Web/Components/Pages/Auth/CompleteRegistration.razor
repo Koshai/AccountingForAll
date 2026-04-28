@@ -72,6 +72,22 @@
                 </MudSelectItem>
             </MudSelect>
 
+            <MudSelect @bind-Value="_businessType"
+                       Label="Business Type"
+                       Variant="Variant.Outlined"
+                       Adornment="Adornment.Start"
+                       AdornmentIcon="@Icons.Material.Filled.Storefront"
+                       HelperText="@GetBusinessTypeHelper()"
+                       Class="mb-4">
+                <MudSelectItem Value="BusinessType.General">General / Unsure (recommended)</MudSelectItem>
+                <MudSelectItem Value="BusinessType.ServiceBusiness">Service Business</MudSelectItem>
+                <MudSelectItem Value="BusinessType.RetailStore">Retail Store</MudSelectItem>
+                <MudSelectItem Value="BusinessType.RestaurantCafe">Restaurant / Cafe</MudSelectItem>
+                <MudSelectItem Value="BusinessType.FreelancerConsultant">Freelancer / Consultant</MudSelectItem>
+                <MudSelectItem Value="BusinessType.NonProfit">Nonprofit</MudSelectItem>
+                <MudSelectItem Value="BusinessType.Ecommerce">E-commerce</MudSelectItem>
+            </MudSelect>
+
             <MudButton Variant="Variant.Filled"
                        Color="Color.Primary"
                        FullWidth="true"
@@ -102,6 +118,7 @@
     private string _email = "";
     private string _companyName = "";
     private TenantType _tenantType = TenantType.Company;
+    private BusinessType _businessType = BusinessType.General;
     private string _provider = "";
     private string _providerKey = "";
     private string? _error;
@@ -131,10 +148,23 @@
             ["email"] = _email,
             ["companyName"] = _companyName,
             ["tenantType"] = _tenantType.ToString(),
+            ["businessType"] = _businessType.ToString(),
             ["provider"] = _provider,
             ["providerKey"] = _providerKey
         };
 
         await JS.InvokeVoidAsync("authInterop.submitForm", "/auth/complete-external-registration", data);
     }
+
+    private string GetBusinessTypeHelper() => _businessType switch
+    {
+        BusinessType.General => "Starts with a broad, beginner-friendly account setup.",
+        BusinessType.ServiceBusiness => "Adds project and recurring service income accounts.",
+        BusinessType.RetailStore => "Adds retail inventory and point-of-sale accounts.",
+        BusinessType.RestaurantCafe => "Adds food and beverage sales plus food cost tracking.",
+        BusinessType.FreelancerConsultant => "Adds consulting income and software/tool expenses.",
+        BusinessType.NonProfit => "Adds donations, grants, and program expense accounts.",
+        BusinessType.Ecommerce => "Adds online sales and shipping/fulfillment accounts.",
+        _ => ""
+    };
 }

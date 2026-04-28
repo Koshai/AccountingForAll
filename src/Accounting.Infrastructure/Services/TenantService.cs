@@ -12,7 +12,11 @@ public interface ITenantService
     TenantRole GetCurrentTenantRole();
     void SetCurrentTenantRole(TenantRole role);
     void EnsureCanMutate();
-    Task<Tenant> CreateTenantAsync(string companyName, TenantType tenantType = TenantType.Company, string currency = "USD");
+    Task<Tenant> CreateTenantAsync(
+        string companyName,
+        TenantType tenantType = TenantType.Company,
+        string currency = "USD",
+        BusinessType businessType = BusinessType.General);
 }
 
 public class TenantService : ITenantService
@@ -46,7 +50,11 @@ public class TenantService : ITenantService
             throw new InvalidOperationException("Your role is Viewer. Ask an admin or owner to grant edit access.");
     }
 
-    public async Task<Tenant> CreateTenantAsync(string companyName, TenantType tenantType = TenantType.Company, string currency = "USD")
+    public async Task<Tenant> CreateTenantAsync(
+        string companyName,
+        TenantType tenantType = TenantType.Company,
+        string currency = "USD",
+        BusinessType businessType = BusinessType.General)
     {
         await using var db = await _dbFactory.CreateDbContextAsync();
 
@@ -59,7 +67,7 @@ public class TenantService : ITenantService
         db.Tenants.Add(tenant);
         await db.SaveChangesAsync();
 
-        var defaultAccounts = SeedData.GetDefaultAccounts(tenant.Id);
+        var defaultAccounts = SeedData.GetDefaultAccounts(tenant.Id, businessType);
         db.Accounts.AddRange(defaultAccounts);
         await db.SaveChangesAsync();
 

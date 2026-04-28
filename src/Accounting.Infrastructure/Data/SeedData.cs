@@ -9,10 +9,10 @@ namespace Accounting.Infrastructure.Data;
 /// </summary>
 public static class SeedData
 {
-    public static List<Account> GetDefaultAccounts(Guid tenantId)
+    public static List<Account> GetDefaultAccounts(Guid tenantId, BusinessType businessType = BusinessType.General)
     {
-        return
-        [
+        var accounts = new List<Account>
+        {
             // === ASSETS (things you own) ===
             new() { TenantId = tenantId, AccountNumber = "1000", Name = "Cash", AccountType = AccountType.Asset, IsSystemAccount = true, Description = "Money in your cash register or petty cash" },
             new() { TenantId = tenantId, AccountNumber = "1010", Name = "Checking Account", AccountType = AccountType.Asset, IsSystemAccount = true, Description = "Primary business bank account" },
@@ -55,6 +55,51 @@ public static class SeedData
             new() { TenantId = tenantId, AccountNumber = "6900", Name = "Bank Fees & Charges", AccountType = AccountType.Expense, Description = "Bank service charges, transaction fees" },
             new() { TenantId = tenantId, AccountNumber = "7000", Name = "Interest Expense", AccountType = AccountType.Expense, Description = "Interest paid on loans or credit" },
             new() { TenantId = tenantId, AccountNumber = "7900", Name = "Miscellaneous Expense", AccountType = AccountType.Expense, Description = "Other expenses that don't fit elsewhere" },
-        ];
+        };
+
+        accounts.AddRange(GetBusinessSpecificAccounts(tenantId, businessType));
+        return accounts
+            .GroupBy(a => a.AccountNumber, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToList();
     }
+
+    private static IEnumerable<Account> GetBusinessSpecificAccounts(Guid tenantId, BusinessType businessType) => businessType switch
+    {
+        BusinessType.ServiceBusiness =>
+        [
+            new() { TenantId = tenantId, AccountNumber = "4110", Name = "Project Revenue", AccountType = AccountType.Revenue, Description = "Income from project-based services" },
+            new() { TenantId = tenantId, AccountNumber = "4120", Name = "Maintenance Revenue", AccountType = AccountType.Revenue, Description = "Recurring support and maintenance income" }
+        ],
+        BusinessType.RetailStore =>
+        [
+            new() { TenantId = tenantId, AccountNumber = "1210", Name = "Inventory - Finished Goods", AccountType = AccountType.Asset, Description = "Retail items ready for sale" },
+            new() { TenantId = tenantId, AccountNumber = "5010", Name = "Inventory Shrinkage", AccountType = AccountType.Expense, Description = "Lost, damaged, or missing inventory write-offs" },
+            new() { TenantId = tenantId, AccountNumber = "4130", Name = "Point of Sale Revenue", AccountType = AccountType.Revenue, Description = "In-store sales revenue" }
+        ],
+        BusinessType.RestaurantCafe =>
+        [
+            new() { TenantId = tenantId, AccountNumber = "4140", Name = "Food Sales", AccountType = AccountType.Revenue, Description = "Revenue from food items" },
+            new() { TenantId = tenantId, AccountNumber = "4150", Name = "Beverage Sales", AccountType = AccountType.Revenue, Description = "Revenue from beverage items" },
+            new() { TenantId = tenantId, AccountNumber = "5020", Name = "Cost of Food", AccountType = AccountType.Expense, Description = "Ingredient costs used in food preparation" }
+        ],
+        BusinessType.FreelancerConsultant =>
+        [
+            new() { TenantId = tenantId, AccountNumber = "4160", Name = "Consulting Income", AccountType = AccountType.Revenue, Description = "Income from consulting engagements" },
+            new() { TenantId = tenantId, AccountNumber = "5030", Name = "Software Subscriptions", AccountType = AccountType.Expense, Description = "Tools and software used for client work" }
+        ],
+        BusinessType.NonProfit =>
+        [
+            new() { TenantId = tenantId, AccountNumber = "4170", Name = "Donation Income", AccountType = AccountType.Revenue, Description = "Individual and corporate donations" },
+            new() { TenantId = tenantId, AccountNumber = "4180", Name = "Grant Income", AccountType = AccountType.Revenue, Description = "Funding received from grants" },
+            new() { TenantId = tenantId, AccountNumber = "5040", Name = "Program Expenses", AccountType = AccountType.Expense, Description = "Expenses directly tied to nonprofit programs" }
+        ],
+        BusinessType.Ecommerce =>
+        [
+            new() { TenantId = tenantId, AccountNumber = "1220", Name = "Inventory - Online", AccountType = AccountType.Asset, Description = "Inventory available for online orders" },
+            new() { TenantId = tenantId, AccountNumber = "4190", Name = "Online Store Revenue", AccountType = AccountType.Revenue, Description = "Revenue from online storefront sales" },
+            new() { TenantId = tenantId, AccountNumber = "5050", Name = "Shipping & Fulfillment", AccountType = AccountType.Expense, Description = "Packaging, shipping, and fulfillment costs" }
+        ],
+        _ => []
+    };
 }

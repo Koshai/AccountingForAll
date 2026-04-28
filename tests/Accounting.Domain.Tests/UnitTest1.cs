@@ -175,7 +175,7 @@ public class InvoicePdfServiceTests
                 throw new InvalidOperationException("Viewer role cannot mutate data.");
         }
 
-        public Task<Tenant> CreateTenantAsync(string companyName, TenantType tenantType = TenantType.Company, string currency = "USD")
+        public Task<Tenant> CreateTenantAsync(string companyName, TenantType tenantType = TenantType.Company, string currency = "USD", BusinessType businessType = BusinessType.General)
         {
             return Task.FromResult(new Tenant
             {
